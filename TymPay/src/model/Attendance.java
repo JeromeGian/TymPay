@@ -11,6 +11,7 @@ public class Attendance {
     private Time timeOut;
     private double totalWorkingHours;
     private String attendanceStatus;
+    private String employeeName; // from the employees table (for manager screens)
 
     public Attendance() {}
 
@@ -34,4 +35,7 @@ public class Attendance {
 
     public String getAttendanceStatus() { return attendanceStatus; }
     public void setAttendanceStatus(String attendanceStatus) { this.attendanceStatus = attendanceStatus; }
+
+    public String getEmployeeName() { return employeeName; }
+    public void setEmployeeName(String employeeName) { this.employeeName = employeeName; }
 }

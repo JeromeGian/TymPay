@@ -8,18 +8,19 @@ import java.awt.event.MouseEvent;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
 
-import model.SystemConstants;
 import model.User;
 import service.AuthService;
 
-public class LoginFrame extends JFrame {
+public class LoginFrame extends JPanel {
+
+    private static final long serialVersionUID = 1L;
 
     private static final Color NAVY = new Color(34, 56, 79);
     private static final Color RED = new Color(200, 16, 30);
@@ -27,14 +28,12 @@ public class LoginFrame extends JFrame {
     private JTextField txtUsername;
     private JPasswordField txtPassword;
     private AuthService authService = new AuthService();
+    private MainFrame mainFrame;
 
-    public LoginFrame() {
-        setTitle("TymPay - Login");
-        setDefaultCloseOperation(EXIT_ON_CLOSE);
-        setSize(1000, 600);
-        setLocationRelativeTo(null);
-        getContentPane().setBackground(NAVY);
-        getContentPane().setLayout(null);
+    public LoginFrame(MainFrame mainFrame) {
+        this.mainFrame = mainFrame;
+        setBackground(NAVY);
+        setLayout(null);
 
         initComponents();
     }
@@ -42,7 +41,7 @@ public class LoginFrame extends JFrame {
     private void initComponents() {
         RoundedPanel card = new RoundedPanel(24, Color.WHITE);
         card.setBounds(272, 115, 455, 369);
-        getContentPane().add(card);
+        add(card);
 
         JLabel lblWelcome = new JLabel("Welcome to TymPay!", SwingConstants.CENTER);
         lblWelcome.setFont(new Font("SansSerif", Font.BOLD, 15));
@@ -114,17 +113,16 @@ public class LoginFrame extends JFrame {
         try {
             User user = authService.login(username, password);
 
-            if (user.getUserRole().equals(SystemConstants.ROLE_EMPLOYEE)) {
-                new EmployeeDashboardFrame(user).setVisible(true);
-                dispose();
-            } else {
-                // TODO: Manager dashboard and Payroll Clerk dashboard
-                JOptionPane.showMessageDialog(this,
-                        user.getUserRole() + " dashboard is not done yet.");
-            }
+            mainFrame.showDashboard(user);
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(this, ex.getMessage(), "Login failed",
                     JOptionPane.ERROR_MESSAGE);
         }
+    }
+
+    /** Empties the text fields (used after logging out). */
+    public void clearFields() {
+        txtUsername.setText("");
+        txtPassword.setText("");
     }
 }
