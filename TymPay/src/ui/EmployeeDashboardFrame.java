@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Locale;
 
 import javax.swing.JButton;
-import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -35,7 +34,7 @@ import service.AttendanceService;
  * Employee portal (first screen after login).
  * Request screen is connected; Timesheet and Payslips are not working yet.
  */
-public class EmployeeDashboardFrame extends JFrame {
+public class EmployeeDashboardFrame extends JPanel {
 
     private static final long serialVersionUID = 1L;
     
@@ -54,17 +53,16 @@ public class EmployeeDashboardFrame extends JFrame {
     private JLabel lblTimeInValue;
     private JLabel lblTimeOutValue;
     private CircleButton btnTimeIn;
+    private Timer clockTimer;
+    private MainFrame mainFrame;
 
-    public EmployeeDashboardFrame(User user) {
+    public EmployeeDashboardFrame(MainFrame mainFrame, User user) {
+        this.mainFrame = mainFrame;
         this.user = user;
         this.employee = new EmployeeDAO().findById(user.getEmployeeId());
 
-        setTitle("TymPay - Employee Portal");
-        setDefaultCloseOperation(EXIT_ON_CLOSE);
-        setSize(1000, 600);
-        setLocationRelativeTo(null);
-        getContentPane().setBackground(BG);
-        getContentPane().setLayout(null);
+        setBackground(BG);
+        setLayout(null);
 
         initSidebar();
         initHeader();
@@ -81,7 +79,7 @@ public class EmployeeDashboardFrame extends JFrame {
         JPanel sidebar = new JPanel(null);
         sidebar.setBackground(NAVY);
         sidebar.setBounds(0, 0, 190, 600);
-        getContentPane().add(sidebar);
+        add(sidebar);
 
         JLabel lblCompany = new JLabel("TymPay Company");
         lblCompany.setFont(new Font("SansSerif", Font.BOLD, 17));
@@ -151,8 +149,7 @@ public class EmployeeDashboardFrame extends JFrame {
             @Override
             public void mouseClicked(MouseEvent e) {
                 // TODO: proper logout / end session
-                new LoginFrame().setVisible(true);
-                dispose();
+                mainFrame.showLogin();
             }
         });
         userBox.add(lblLogout);
@@ -178,13 +175,13 @@ public class EmployeeDashboardFrame extends JFrame {
         JLabel lblGreeting = new JLabel(getGreeting() + ", " + employee.getFirstName() + "!");
         lblGreeting.setFont(new Font("SansSerif", Font.BOLD, 30));
         lblGreeting.setBounds(212, 36, 600, 44);
-        getContentPane().add(lblGreeting);
+        add(lblGreeting);
 
         JLabel lblDate = new JLabel(LocalDate.now().format(
                 DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH)));
         lblDate.setFont(new Font("SansSerif", Font.PLAIN, 15));
         lblDate.setBounds(215, 82, 400, 22);
-        getContentPane().add(lblDate);
+        add(lblDate);
     }
 
     private String getGreeting() {
@@ -198,7 +195,7 @@ public class EmployeeDashboardFrame extends JFrame {
     private void initTimeInCard() {
         RoundedPanel card = new RoundedPanel(16, Color.WHITE);
         card.setBounds(206, 155, 392, 274);
-        getContentPane().add(card);
+        add(card);
 
         lblClock = new JLabel("00:00:00", SwingConstants.CENTER);
         lblClock.setFont(new Font("SansSerif", Font.BOLD, 52));
@@ -242,7 +239,7 @@ public class EmployeeDashboardFrame extends JFrame {
     private void initSummaryCard() {
         RoundedPanel card = new RoundedPanel(16, Color.WHITE);
         card.setBounds(630, 157, 355, 148);
-        getContentPane().add(card);
+        add(card);
 
         LocalDate today = LocalDate.now();
         LocalDate monday = today.minusDays(today.getDayOfWeek().getValue() - 1);
@@ -265,7 +262,7 @@ public class EmployeeDashboardFrame extends JFrame {
     private void initLeaveCard() {
         RoundedPanel card = new RoundedPanel(16, Color.WHITE);
         card.setBounds(630, 318, 355, 185);
-        getContentPane().add(card);
+        add(card);
 
         JLabel lblTitle = new JLabel("Leave balance");
         lblTitle.setFont(new Font("SansSerif", Font.PLAIN, 14));
@@ -303,9 +300,18 @@ public class EmployeeDashboardFrame extends JFrame {
 
     // ---------------- ACTIONS ----------------
     private void startClock() {
-        Timer timer = new Timer(1000, e -> updateClock());
-        timer.start();
+        clockTimer = new Timer(1000, e -> updateClock());
+        clockTimer.start();
         updateClock();
+    }
+
+    // stop the clock when this screen is removed (after logging out)
+    @Override
+    public void removeNotify() {
+        if (clockTimer != null) {
+            clockTimer.stop();
+        }
+        super.removeNotify();
     }
 
     private void updateClock() {
