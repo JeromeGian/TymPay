@@ -6,6 +6,10 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Time;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 import db.DBConnection;
 import model.Attendance;
@@ -85,5 +89,62 @@ public class AttendanceDAO {
         return result;
     }
 
-    // TODO: updateTimeOut, getRecentAttendance (for timesheet), getDailySummary (manager dashboard)
+    // every active employee with their attendance for the date (null time in = no record)
+    public List<Attendance> findAllByDate(Date date) {
+        List<Attendance> list = new ArrayList<>();
+        String sql = "SELECT e.employee_id, e.first_name, e.last_name, "
+                   + "a.time_in, a.time_out, a.attendance_status "
+                   + "FROM employees e "
+                   + "LEFT JOIN attendance a ON a.employee_id = e.employee_id "
+                   + "  AND a.attendance_date = ? "
+                   + "WHERE e.employee_status = 'Active' "
+                   + "ORDER BY e.last_name, e.first_name";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setDate(1, date);
+            ResultSet rs = ps.executeQuery();
+
+            while (rs.next()) {
+                Attendance a = new Attendance();
+                a.setEmployeeId(rs.getInt("employee_id"));
+                a.setEmployeeName(rs.getString("first_name") + " " + rs.getString("last_name"));
+                a.setAttendanceDate(date);
+                a.setTimeIn(rs.getTime("time_in"));
+                a.setTimeOut(rs.getTime("time_out"));
+                a.setAttendanceStatus(rs.getString("attendance_status"));
+                list.add(a);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return list;
+    }
+
+    // number of active employees who timed in, for each date in the range
+    public Map<Date, Integer> countPresentPerDay(Date start, Date end) {
+        Map<Date, Integer> counts = new LinkedHashMap<>();
+        String sql = "SELECT a.attendance_date, COUNT(*) AS present "
+                   + "FROM attendance a "
+                   + "JOIN employees e ON e.employee_id = a.employee_id "
+                   + "WHERE a.attendance_date BETWEEN ? AND ? "
+                   + "AND a.time_in IS NOT NULL AND e.employee_status = 'Active' "
+                   + "GROUP BY a.attendance_date";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setDate(1, start);
+            ps.setDate(2, end);
+            ResultSet rs = ps.executeQuery();
+
+            while (rs.next()) {
+                counts.put(rs.getDate("attendance_date"), rs.getInt("present"));
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return counts;
+    }
+
+    // TODO: updateTimeOut, getRecentAttendance (for timesheet)
 }

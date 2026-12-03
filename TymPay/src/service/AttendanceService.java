@@ -4,6 +4,8 @@ import java.sql.Date;
 import java.sql.Time;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
+import java.util.Map;
 
 import dao.AttendanceDAO;
 import model.Attendance;
@@ -45,5 +47,25 @@ public class AttendanceService {
         LocalDate start = today.minusDays(today.getDayOfWeek().getValue() - 1); // Monday
         LocalDate end = start.plusDays(6);
         return attendanceDAO.getWeeklySummary(employeeId, Date.valueOf(start), Date.valueOf(end));
+    }
+
+    // today's attendance of all active employees (manager dashboard)
+    public List<Attendance> getTodayAll() {
+        return attendanceDAO.findAllByDate(Date.valueOf(LocalDate.now()));
+    }
+
+    // present count from Monday [0] to Friday [4] of the current week
+    public int[] getWeeklyPresentCounts() {
+        LocalDate today = LocalDate.now();
+        LocalDate monday = today.minusDays(today.getDayOfWeek().getValue() - 1);
+
+        Map<Date, Integer> perDay = attendanceDAO.countPresentPerDay(
+                Date.valueOf(monday), Date.valueOf(monday.plusDays(4)));
+
+        int[] counts = new int[5];
+        for (int i = 0; i < counts.length; i++) {
+            counts[i] = perDay.getOrDefault(Date.valueOf(monday.plusDays(i)), 0);
+        }
+        return counts;
     }
 }
