@@ -32,7 +32,7 @@ import service.AttendanceService;
 
 /**
  * Employee portal (first screen after login).
- * Still unfinished: Timesheet, Request and Payslips are not working yet.
+ * Request screen is connected; Timesheet and Payslips are not working yet.
  */
 public class EmployeeDashboardFrame extends JPanel {
 
@@ -104,7 +104,10 @@ public class EmployeeDashboardFrame extends JPanel {
         sidebar.add(btnTimesheet);
 
         JButton btnRequest = navButton("Request", 216);
-        btnRequest.addActionListener(e -> comingSoon("Request"));
+        btnRequest.addActionListener(e -> {
+            new EmployeeRequestFrame(user, employee).setVisible(true);
+            dispose();
+        });
         sidebar.add(btnRequest);
 
         JButton btnPayslips = navButton("Payslips", 242);
