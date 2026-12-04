@@ -29,9 +29,9 @@ public class MainFrame extends JFrame {
     private CardLayout cardLayout = new CardLayout();
     private JPanel cards = new JPanel(cardLayout);
 
-    private LoginFrame loginPanel;
+    private LoginPanel loginPanel;
     private JPanel dashboardPanel; // depends on who is logged in
-    private EmployeeRequestFrame requestPanel;
+    private EmployeeRequestPanel requestPanel;
 
     public MainFrame() {
         setDefaultCloseOperation(EXIT_ON_CLOSE);
@@ -40,7 +40,7 @@ public class MainFrame extends JFrame {
         cards.setPreferredSize(new Dimension(SCREEN_WIDTH, SCREEN_HEIGHT));
         setContentPane(cards);
 
-        loginPanel = new LoginFrame(this);
+        loginPanel = new LoginPanel(this);
         cards.add(loginPanel, CARD_LOGIN);
 
         pack();
@@ -63,11 +63,14 @@ public class MainFrame extends JFrame {
         String title;
 
         if (user.getUserRole().equals(SystemConstants.ROLE_EMPLOYEE)) {
-            panel = new EmployeeDashboardFrame(this, user);
+            panel = new EmployeeDashboardPanel(this, user);
             title = "TymPay - Employee Portal";
         } else if (user.getUserRole().equals(SystemConstants.ROLE_MANAGER)) {
-            panel = new ManagerDashboardFrame(this);
+            panel = new ManagerDashboardPanel(this);
             title = "TymPay - Manager Portal";
+        } else if (user.getUserRole().equals(SystemConstants.ROLE_PAYROLL_CLERK)) { // match your SystemConstants name
+            panel = new PayclerkDashboardPanel(this, user);
+            title = "TymPay - Payroll Clerk Portal";
         } else {
             // TODO: Payroll Clerk dashboard
             JOptionPane.showMessageDialog(this,
@@ -85,7 +88,7 @@ public class MainFrame extends JFrame {
     /** Shows the Employee Request panel inside CardLayout. */
     public void showEmployeeRequest(User user, Employee employee) {
         if (requestPanel == null) {
-            requestPanel = new EmployeeRequestFrame(this, user, employee);
+            requestPanel = new EmployeeRequestPanel(this, user, employee);
             cards.add(requestPanel, CARD_REQUEST);
         }
         cardLayout.show(cards, CARD_REQUEST);
