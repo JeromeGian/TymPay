@@ -66,7 +66,7 @@ public class MainFrame extends JFrame {
             panel = new EmployeeDashboardPanel(this, user);
             title = "TymPay - Employee Portal";
         } else if (user.getUserRole().equals(SystemConstants.ROLE_MANAGER)) {
-            panel = new ManagerDashboardFrame(this);
+            panel = new ManagerDashboardPanel(this);
             title = "TymPay - Manager Portal";
         } else if (user.getUserRole().equals(SystemConstants.ROLE_PAYROLL_CLERK)) { // match your SystemConstants name
             panel = new PayclerkDashboardPanel(this, user);
