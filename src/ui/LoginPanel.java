@@ -109,8 +109,8 @@ public class LoginPanel extends JPanel {
     private void doLogin() {
 //        String username = txtUsername.getText().trim();
 //        String password = new String(txtPassword.getPassword());
-        String username = "MNG-0001"; //Temporary login for easier testing
-        String password = "admin123";
+        String username = "EMP-2601"; //Temporary login for easier testing
+        String password = "1234";
         try {
             User user = authService.login(username, password);
 
