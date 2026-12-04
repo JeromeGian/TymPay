@@ -300,9 +300,7 @@ public class ManagerDashboardPanel extends JPanel {
         card.add(label("day", Font.PLAIN, 12, GRAY_TEXT, 151, 24, 90, 16));
         addLine(card, 48, 245);
 
-        BarChart chart = new BarChart(attendanceService.getWeeklyPresentCounts());
-        chart.setBounds(0, 50, 248, 104);
-        card.add(chart);
+
     }
 
     // ---------------- HELPERS ----------------
@@ -354,52 +352,7 @@ public class ManagerDashboardPanel extends JPanel {
         }
     }
 
-    // ---------------- BAR CHART ----------------
-    private static class BarChart extends JPanel {
-        private static final long serialVersionUID = 1L;
-        private static final String[] DAYS = {"Mon", "Tues", "Wed", "Thurs", "Fri"};
-        private static final int MAX_BAR_HEIGHT = 70;
-        private int[] counts;
 
-        BarChart(int[] counts) {
-            this.counts = counts;
-            setOpaque(false);
-        }
-
-        @Override
-        protected void paintComponent(Graphics g) {
-            super.paintComponent(g);
-            Graphics2D g2 = smooth(g);
-
-            int max = 1; // avoids dividing by zero
-            for (int count : counts) {
-                max = Math.max(max, count);
-            }
-
-            for (int i = 0; i < DAYS.length; i++) {
-                int x = 7 + i * 49;
-                int barHeight = counts[i] * MAX_BAR_HEIGHT / max;
-                int top = 88 - barHeight;
-
-                g2.setColor(NAVY_DARK);
-                int arc = Math.min(12, barHeight);
-                g2.fillRoundRect(x, top, 35, barHeight, arc, arc);
-
-                g2.setColor(Color.BLACK);
-                g2.setFont(new Font("SansSerif", Font.BOLD, 11));
-                drawCentered(g2, String.valueOf(counts[i]), x + 17, top - 3);
-
-                g2.setColor(GRAY_TEXT);
-                g2.setFont(new Font("SansSerif", Font.PLAIN, 10));
-                drawCentered(g2, DAYS[i], x + 17, 99);
-            }
-            g2.dispose();
-        }
-
-        private void drawCentered(Graphics2D g2, String text, int centerX, int y) {
-            g2.drawString(text, centerX - g2.getFontMetrics().stringWidth(text) / 2, y);
-        }
-    }
 
     // ---------------- SIDEBAR ICONS (drawn in code, no image files) ----------------
     private static class NavIcon implements Icon {
