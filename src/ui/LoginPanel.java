@@ -43,7 +43,7 @@ public class LoginPanel extends JPanel {
         card.setBounds(272, 115, 455, 369);
         add(card);
 
-        JLabel lblWelcome = new JLabel("Welcome to TymPay! (test ver latest)", SwingConstants.CENTER);
+        JLabel lblWelcome = new JLabel("Welcome to TymPay! (test ver latest 2)", SwingConstants.CENTER);
         lblWelcome.setFont(new Font("SansSerif", Font.BOLD, 15));
         lblWelcome.setBounds(0, 10, 455, 24);
         card.add(lblWelcome);
