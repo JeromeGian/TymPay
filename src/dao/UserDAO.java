@@ -11,7 +11,7 @@ import model.User;
 public class UserDAO {
 
     public User findByUsername(String username) {
-        String sql = "SELECT * FROM users WHERE username = ?";
+        String sql = "SELECT * FROM system_users WHERE username = ?";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
@@ -39,7 +39,7 @@ public class UserDAO {
     }
 
     public void updateLoginAttempts(int userId, int attempts) {
-        String sql = "UPDATE users SET login_attempts = ? WHERE user_id = ?";
+        String sql = "UPDATE system_users SET login_attempts = ? WHERE user_id = ?";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, attempts);
@@ -51,7 +51,7 @@ public class UserDAO {
     }
 
     public void updateLastLogin(int userId) {
-        String sql = "UPDATE users SET last_login = NOW(), login_attempts = 0 WHERE user_id = ?";
+        String sql = "UPDATE system_users SET last_login = NOW(), login_attempts = 0 WHERE user_id = ?";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, userId);

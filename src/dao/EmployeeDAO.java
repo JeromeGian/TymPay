@@ -33,6 +33,13 @@ public class EmployeeDAO {
         }
         return null;
     }
-
+    
+    public void getAllEmployees() {}
+    public void searchEmployee() {}
+    public void addEmployee(String firstName, String middleName, String lastName, String employmentStatus, String employeeStatus, int employeePin) {
+    	
+    }
+    public void updateEmployee() {}
+    public void deactivateEmployee() {}
     // TODO: getAllEmployees, searchEmployee, addEmployee, updateEmployee, deactivateEmployee
 }

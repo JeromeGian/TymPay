@@ -35,6 +35,21 @@ public class SystemConstants {
     public static final String SHIFT_START = "09:00:00";
     public static final String SHIFT_END = "17:00:00";
 
-    // TODO: leave constants (SIL_DAYS, MATERNITY_LEAVE_DAYS, etc)
-    // TODO: request type constants
+    
+    // leave constants
+    public static final int SIL_DAYS = 5;
+    public static final int MATERNITY_LEAVE_DAYS = 105;
+    public static final int PATERNITY_LEAVE_DAYS = 7;
+    public static final int SOLO_PARENT_LEAVE_DAYS = 7;
+    public static final int SLW_DAYS = 30;
+    public static final int VAWC_DAYS = 10;
+    public static final int ADOPTION_LEAVE_DAYS = 60;
+    public static final int VL_DAYS = 15;
+    public static final int SL_DAYS = 15;
+    public static final int EL_DAYS = 3;
+    
+    // request type constants
+    public static final String LEAVE_REQUEST = "Leave";
+    public static final String OVERTIME_REQUEST = "Overtime";
+    public static final String CORRECTION_REQUEST = "Time Correction";
 }

@@ -32,3 +32,4 @@ public class Employee {
         return firstName + " " + lastName;
     }
 }
+// TODO: Create RegularEmployee and ContractualEmployee subclass
