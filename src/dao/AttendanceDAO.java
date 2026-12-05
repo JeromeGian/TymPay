@@ -13,6 +13,7 @@ import java.util.Map;
 
 import db.DBConnection;
 import model.Attendance;
+import model.SystemConstants;
 
 public class AttendanceDAO {
 
@@ -60,23 +61,45 @@ public class AttendanceDAO {
         }
     }
 
+    public boolean updateTimeOut(int employeeId, Date date, Time timeOut, double totalHours) {
+        double safeHours = Math.max(0.0, totalHours);
+        String sql = "UPDATE attendance "
+                   + "SET time_out = ?, total_hours = ?, total_working_hours = ? "
+                   + "WHERE employee_id = ? AND attendance_date = ? AND time_in IS NOT NULL";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
 
-     // TODO: overtime hours (needs the employee_requests table first)
+            ps.setTime(1, timeOut);
+            ps.setDouble(2, safeHours);
+            ps.setDouble(3, safeHours);
+            ps.setInt(4, employeeId);
+            ps.setDate(5, date);
+            return ps.executeUpdate() > 0;
+
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
 
     public int[] getWeeklySummary(int employeeId, Date weekStart, Date weekEnd) {
         int[] result = {0, 0};
         String sql = "SELECT COUNT(*) AS days_present, "
-                   + "IFNULL(SUM(CASE WHEN attendance_status = 'Late' "
-                   + "  THEN TIMESTAMPDIFF(MINUTE, '08:00:00', time_in) ELSE 0 END), 0) AS late_minutes "
-                   + "FROM attendance "
-                   + "WHERE employee_id = ? AND attendance_date BETWEEN ? AND ? "
-                   + "AND attendance_status IN ('Present', 'Late')";
+                   + "IFNULL(SUM(CASE WHEN a.attendance_status = 'Late' "
+                   + "  THEN GREATEST(TIMESTAMPDIFF(MINUTE, COALESCE(s.start_time, ?), a.time_in), 0) "
+                   + "  ELSE 0 END), 0) AS late_minutes "
+                   + "FROM attendance a "
+                   + "JOIN employees e ON e.employee_id = a.employee_id "
+                   + "LEFT JOIN shifts s ON s.shift_id = e.shift_id "
+                   + "WHERE a.employee_id = ? AND a.attendance_date BETWEEN ? AND ? "
+                   + "AND a.attendance_status IN ('Present', 'Late')";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
-            ps.setInt(1, employeeId);
-            ps.setDate(2, weekStart);
-            ps.setDate(3, weekEnd);
+            ps.setString(1, SystemConstants.SHIFT_START);
+            ps.setInt(2, employeeId);
+            ps.setDate(3, weekStart);
+            ps.setDate(4, weekEnd);
             ResultSet rs = ps.executeQuery();
 
             if (rs.next()) {
@@ -145,6 +168,4 @@ public class AttendanceDAO {
         }
         return counts;
     }
-
-    // TODO: updateTimeOut, getRecentAttendance (for timesheet)
 }
