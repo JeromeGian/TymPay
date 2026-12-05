@@ -260,7 +260,9 @@ public class EmployeeRequestPanel extends JPanel {
 
         if ("Leave".equals(selectedType)) {
             cmbLeaveType = new JComboBox<String>(new String[] {
-                    "Vacation", "Sick", "Emergency", "Maternity"
+                    "Service Incentive", "Emergency", "Vacation", "Sick", "Maternity",
+                    "Paternity", "Solo Parent", "Special Leave for Women", "VAWC",
+                    "Adoption"
             });
             y = addComboField(detailsPanel, "Leave category", cmbLeaveType, y);
             txtStartDate = new JTextField();
