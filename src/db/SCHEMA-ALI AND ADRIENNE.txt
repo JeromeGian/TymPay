@@ -184,7 +184,7 @@ CREATE TABLE IF NOT EXISTS employee_requests (
     date_submitted   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     date_reviewed    TIMESTAMP NULL,
     FOREIGN KEY (employee_id) REFERENCES employees(employee_id),
-    FOREIGN KEY (reviewed_by) REFERENCES users(user_id)
+    FOREIGN KEY (reviewed_by) REFERENCES system_users(user_id)
 );
 
 
@@ -204,7 +204,7 @@ CREATE TABLE IF NOT EXISTS leave_requests (
     date_reviewed    TIMESTAMP NULL,
     FOREIGN KEY (employee_id) REFERENCES employees(employee_id),
     FOREIGN KEY (leave_type_id) REFERENCES leave_types(leave_type_id),
-    FOREIGN KEY (reviewed_by) REFERENCES users(user_id)
+    FOREIGN KEY (reviewed_by) REFERENCES system_users(user_id)
 );
 
 
@@ -240,7 +240,7 @@ CREATE TABLE IF NOT EXISTS payroll (
     payroll_status      VARCHAR(20) NOT NULL DEFAULT 'Pending', -- Pending / Processing / Completed
     processed_by        INT NULL,
     date_processed      TIMESTAMP NULL,
-    FOREIGN KEY (processed_by) REFERENCES users(user_id)
+    FOREIGN KEY (processed_by) REFERENCES system_users(user_id)
 );
 
 
@@ -290,7 +290,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     last_activity    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     logout_time      TIMESTAMP NULL,
     session_status   VARCHAR(20) NOT NULL DEFAULT 'Active', -- Active / Expired / Logged Out
-    FOREIGN KEY (user_id) REFERENCES users(user_id)
+    FOREIGN KEY (user_id) REFERENCES system_users(user_id)
 );
 
 
@@ -304,7 +304,7 @@ CREATE TABLE IF NOT EXISTS database_backups (
     backup_date      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     created_by       INT NULL,
     backup_remarks   TEXT,
-    FOREIGN KEY (created_by) REFERENCES users(user_id)
+    FOREIGN KEY (created_by) REFERENCES system_users(user_id)
 );
 
 
@@ -318,7 +318,7 @@ CREATE TABLE IF NOT EXISTS faqs (
     created_by       INT NULL,
     date_created     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     date_updated     TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (created_by) REFERENCES users(user_id)
+    FOREIGN KEY (created_by) REFERENCES system_users(user_id)
 );
 
 
@@ -333,7 +333,7 @@ CREATE TABLE IF NOT EXISTS user_guides (
     created_by        INT NULL,
     date_created      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     date_updated      TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (created_by) REFERENCES users(user_id)
+    FOREIGN KEY (created_by) REFERENCES system_users(user_id)
 );
 
 
