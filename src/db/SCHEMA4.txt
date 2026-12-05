@@ -1,0 +1,547 @@
+
+-- =========================================================
+-- TYMPAY: EMPLOYEE ATTENDANCE AND PAYROLL SYSTEM
+-- Complete Database Schema
+-- MySQL 8.0+
+-- =========================================================
+
+-- WARNING:
+-- This deletes the existing tympay_db and all its records.
+
+DROP DATABASE IF EXISTS tympay_db;
+
+CREATE DATABASE tympay_db
+CHARACTER SET utf8mb4
+COLLATE utf8mb4_unicode_ci;
+
+USE tympay_db;
+
+
+-- =========================================================
+-- 1. EMPLOYEES
+-- =========================================================
+
+CREATE TABLE employees (
+    employee_id INT PRIMARY KEY,
+    first_name VARCHAR(50) NOT NULL,
+    middle_name VARCHAR(50),
+    last_name VARCHAR(50) NOT NULL,
+    date_hired DATE NOT NULL,
+    employment_status ENUM('Regular', 'Contractual')
+        NOT NULL DEFAULT 'Regular',
+    employee_status ENUM('Active', 'Inactive')
+        NOT NULL DEFAULT 'Active',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP
+);
+
+
+-- =========================================================
+-- 2. SYSTEM USERS
+-- =========================================================
+
+CREATE TABLE system_users (
+    user_id VARCHAR(20) PRIMARY KEY,
+    employee_id INT NULL,
+    username VARCHAR(50) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    employee_pin_hash VARCHAR(255) NULL,
+    user_role ENUM('Manager', 'Payroll Clerk', 'Employee')
+        NOT NULL,
+    account_status ENUM('Active', 'Inactive')
+        NOT NULL DEFAULT 'Active',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_system_users_employee
+        FOREIGN KEY (employee_id)
+        REFERENCES employees(employee_id)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL
+);
+
+
+-- =========================================================
+-- 3. ATTENDANCE
+-- =========================================================
+
+CREATE TABLE attendance (
+    attendance_id INT AUTO_INCREMENT PRIMARY KEY,
+    employee_id INT NOT NULL,
+    attendance_date DATE NOT NULL,
+    time_in TIME NULL,
+    time_out TIME NULL,
+    total_hours DECIMAL(6,2) DEFAULT 0.00,
+    overtime_hours DECIMAL(6,2) DEFAULT 0.00,
+    late_minutes INT DEFAULT 0,
+    attendance_status ENUM(
+        'Present',
+        'Absent',
+        'Late',
+        'On Leave',
+        'Half Day'
+    ) NOT NULL DEFAULT 'Present',
+    remarks VARCHAR(255),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT uq_employee_attendance
+        UNIQUE (employee_id, attendance_date),
+
+    CONSTRAINT fk_attendance_employee
+        FOREIGN KEY (employee_id)
+        REFERENCES employees(employee_id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT
+);
+
+
+-- =========================================================
+-- 4. LEAVE TYPES
+-- =========================================================
+
+CREATE TABLE leave_types (
+    leave_type_id INT AUTO_INCREMENT PRIMARY KEY,
+    leave_code VARCHAR(10) NOT NULL UNIQUE,
+    leave_name VARCHAR(100) NOT NULL UNIQUE,
+    total_days INT NOT NULL,
+    leave_period ENUM('Annual', 'Per Event')
+        NOT NULL DEFAULT 'Annual',
+    description VARCHAR(255),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+
+-- =========================================================
+-- 5. LEAVE BALANCES
+-- =========================================================
+
+CREATE TABLE leave_balances (
+    leave_balance_id INT AUTO_INCREMENT PRIMARY KEY,
+    employee_id INT NOT NULL,
+    leave_type_id INT NOT NULL,
+    leave_year YEAR NOT NULL,
+    total_leave_credits DECIMAL(6,2) NOT NULL DEFAULT 0.00,
+    used_leave_credits DECIMAL(6,2) NOT NULL DEFAULT 0.00,
+    remaining_leave_credits DECIMAL(6,2) NOT NULL DEFAULT 0.00,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+
+    CONSTRAINT uq_employee_leave_year
+        UNIQUE (employee_id, leave_type_id, leave_year),
+
+    CONSTRAINT fk_leave_balances_employee
+        FOREIGN KEY (employee_id)
+        REFERENCES employees(employee_id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
+
+    CONSTRAINT fk_leave_balances_type
+        FOREIGN KEY (leave_type_id)
+        REFERENCES leave_types(leave_type_id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT
+);
+
+
+-- =========================================================
+-- 6. EMPLOYEE REQUESTS
+-- =========================================================
+
+CREATE TABLE employee_requests (
+    request_id INT AUTO_INCREMENT PRIMARY KEY,
+    employee_id INT NOT NULL,
+    request_type ENUM(
+        'Leave',
+        'Overtime',
+        'Time Correction'
+    ) NOT NULL,
+    request_date DATE NOT NULL,
+    start_date DATE NULL,
+    end_date DATE NULL,
+    reason TEXT,
+    request_status ENUM(
+        'Pending',
+        'Approved',
+        'Rejected'
+    ) NOT NULL DEFAULT 'Pending',
+    reviewed_by VARCHAR(20) NULL,
+    reviewed_at DATETIME NULL,
+    manager_remarks TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_employee_requests_employee
+        FOREIGN KEY (employee_id)
+        REFERENCES employees(employee_id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
+
+    CONSTRAINT fk_employee_requests_reviewer
+        FOREIGN KEY (reviewed_by)
+        REFERENCES system_users(user_id)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL
+);
+
+
+-- =========================================================
+-- 7. LEAVE REQUESTS
+-- =========================================================
+
+CREATE TABLE leave_requests (
+    leave_request_id INT AUTO_INCREMENT PRIMARY KEY,
+    employee_id INT NOT NULL,
+    leave_type_id INT NOT NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    total_days DECIMAL(6,2) NOT NULL,
+    reason TEXT,
+    request_status ENUM(
+        'Pending',
+        'Approved',
+        'Rejected',
+        'Cancelled'
+    ) NOT NULL DEFAULT 'Pending',
+    reviewed_by VARCHAR(20) NULL,
+    reviewed_at DATETIME NULL,
+    manager_remarks TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_leave_requests_employee
+        FOREIGN KEY (employee_id)
+        REFERENCES employees(employee_id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
+
+    CONSTRAINT fk_leave_requests_type
+        FOREIGN KEY (leave_type_id)
+        REFERENCES leave_types(leave_type_id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
+
+    CONSTRAINT fk_leave_requests_reviewer
+        FOREIGN KEY (reviewed_by)
+        REFERENCES system_users(user_id)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL
+);
+
+
+-- =========================================================
+-- 8. LEAVE DOCUMENTS
+-- =========================================================
+
+CREATE TABLE leave_documents (
+    document_id INT AUTO_INCREMENT PRIMARY KEY,
+    leave_request_id INT NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
+    file_path VARCHAR(500) NOT NULL,
+    uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_leave_documents_request
+        FOREIGN KEY (leave_request_id)
+        REFERENCES leave_requests(leave_request_id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE
+);
+
+
+-- =========================================================
+-- 9. PAYROLL
+-- =========================================================
+
+CREATE TABLE payroll (
+    payroll_id INT AUTO_INCREMENT PRIMARY KEY,
+    employee_id INT NOT NULL,
+    cutoff_start DATE NOT NULL,
+    cutoff_end DATE NOT NULL,
+    basic_salary DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    overtime_pay DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    gross_salary DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    total_deductions DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    net_salary DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    payroll_status ENUM(
+        'Draft',
+        'Processed',
+        'Released'
+    ) NOT NULL DEFAULT 'Draft',
+    processed_by VARCHAR(20) NULL,
+    processed_at DATETIME NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT uq_employee_payroll_cutoff
+        UNIQUE (employee_id, cutoff_start, cutoff_end),
+
+    CONSTRAINT fk_payroll_employee
+        FOREIGN KEY (employee_id)
+        REFERENCES employees(employee_id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
+
+    CONSTRAINT fk_payroll_processor
+        FOREIGN KEY (processed_by)
+        REFERENCES system_users(user_id)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL
+);
+
+
+-- =========================================================
+-- 10. PAYROLL DEDUCTIONS
+-- =========================================================
+
+CREATE TABLE payroll_deductions (
+    deduction_id INT AUTO_INCREMENT PRIMARY KEY,
+    payroll_id INT NOT NULL,
+    deduction_name VARCHAR(100) NOT NULL,
+    deduction_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    description VARCHAR(255),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_payroll_deductions_payroll
+        FOREIGN KEY (payroll_id)
+        REFERENCES payroll(payroll_id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE
+);
+
+
+-- =========================================================
+-- 11. PAYSLIPS
+-- =========================================================
+
+CREATE TABLE payslips (
+    payslip_id INT AUTO_INCREMENT PRIMARY KEY,
+    payroll_id INT NOT NULL UNIQUE,
+    payslip_number VARCHAR(50) NOT NULL UNIQUE,
+    generated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    file_path VARCHAR(500) NULL,
+
+    CONSTRAINT fk_payslips_payroll
+        FOREIGN KEY (payroll_id)
+        REFERENCES payroll(payroll_id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE
+);
+
+
+-- =========================================================
+-- 12. SESSIONS
+-- =========================================================
+
+CREATE TABLE sessions (
+    session_id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id VARCHAR(20) NOT NULL,
+    login_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+    logout_time DATETIME NULL,
+    session_status ENUM(
+        'Active',
+        'Ended'
+    ) NOT NULL DEFAULT 'Active',
+
+    CONSTRAINT fk_sessions_user
+        FOREIGN KEY (user_id)
+        REFERENCES system_users(user_id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE
+);
+
+
+-- =========================================================
+-- 13. DATABASE BACKUPS
+-- =========================================================
+
+CREATE TABLE database_backups (
+    backup_id INT AUTO_INCREMENT PRIMARY KEY,
+    backup_name VARCHAR(255) NOT NULL,
+    backup_path VARCHAR(500) NOT NULL,
+    backup_date DATETIME DEFAULT CURRENT_TIMESTAMP,
+    backup_status ENUM(
+        'Successful',
+        'Failed'
+    ) NOT NULL DEFAULT 'Successful',
+    created_by VARCHAR(20) NULL,
+
+    CONSTRAINT fk_backups_user
+        FOREIGN KEY (created_by)
+        REFERENCES system_users(user_id)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL
+);
+
+
+-- =========================================================
+-- 14. FAQS
+-- =========================================================
+
+CREATE TABLE faqs (
+    faq_id INT AUTO_INCREMENT PRIMARY KEY,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP
+);
+
+
+-- =========================================================
+-- 15. USER GUIDES
+-- =========================================================
+
+CREATE TABLE user_guides (
+    guide_id INT AUTO_INCREMENT PRIMARY KEY,
+    guide_title VARCHAR(150) NOT NULL,
+    guide_description TEXT,
+    file_path VARCHAR(500) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP
+);
+
+
+-- =========================================================
+-- 16. SUPPORT CONTACTS
+-- =========================================================
+
+CREATE TABLE support_contacts (
+    support_id INT AUTO_INCREMENT PRIMARY KEY,
+    contact_name VARCHAR(100) NOT NULL,
+    contact_email VARCHAR(150),
+    contact_number VARCHAR(30),
+    support_description TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+
+-- =========================================================
+-- SAMPLE EMPLOYEES
+-- date_hired IS REQUIRED (NOT NULL).
+-- =========================================================
+
+INSERT INTO employees (
+    employee_id,
+    first_name,
+    middle_name,
+    last_name,
+    date_hired,
+    employment_status,
+    employee_status
+)
+VALUES
+(1, 'Beatrice', 'Gayle', 'Tadina',
+ '2026-12-05', 'Regular', 'Active'),
+
+(2, 'Jerome', 'Gian', 'Lambio',
+ '2026-12-05', 'Regular', 'Active');
+
+
+-- =========================================================
+-- 10 LEAVE TYPES
+-- =========================================================
+
+INSERT INTO leave_types (
+    leave_code,
+    leave_name,
+    total_days,
+    leave_period,
+    description
+)
+VALUES
+('SIL', 'Service Incentive', 5, 'Annual',
+ 'Service Incentive Leave'),
+
+('EL', 'Emergency', 3, 'Annual',
+ 'Emergency Leave'),
+
+('VL', 'Vacation', 15, 'Annual',
+ 'Vacation Leave'),
+
+('SL', 'Sick', 15, 'Annual',
+ 'Sick Leave'),
+
+('ML', 'Maternity', 105, 'Per Event',
+ 'Maternity Leave'),
+
+('PL', 'Paternity', 7, 'Per Event',
+ 'Paternity Leave'),
+
+('SPL', 'Solo Parent', 7, 'Annual',
+ 'Solo Parent Leave'),
+
+('SLW', 'Special Leave for Women', 30, 'Per Event',
+ 'Special Leave for Women'),
+
+('VAWC', 'VAWC', 10, 'Per Event',
+ 'VAWC Leave'),
+
+('ADL', 'Adoption', 60, 'Per Event',
+ 'Adoption Leave');
+
+
+-- =========================================================
+-- SAMPLE SYSTEM USERS
+-- Password hashes carried over from previous setup.
+-- Verify these against the Java hashing implementation.
+-- =========================================================
+
+INSERT INTO system_users (
+    user_id,
+    employee_id,
+    username,
+    password_hash,
+    employee_pin_hash,
+    user_role,
+    account_status
+)
+VALUES
+(
+    'MNG-0001',
+    NULL,
+    'manager',
+    '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9',
+    NULL,
+    'Manager',
+    'Active'
+),
+(
+    'PRC-0001',
+    NULL,
+    'payrollclerk',
+    '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9',
+    NULL,
+    'Payroll Clerk',
+    'Active'
+),
+(
+    'EMP-2601',
+    1,
+    'beatrice',
+    '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9',
+    '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4',
+    'Employee',
+    'Active'
+);
+
+
+-- =========================================================
+-- SAMPLE LEAVE BALANCES FOR BEATRICE
+-- VL, SL, EL
+-- =========================================================
+
+INSERT INTO leave_balances (
+    employee_id,
+    leave_type_id,
+    leave_year,
+    total_leave_credits,
+    used_leave_credits,
+    remaining_leave_credits
+)
+SELECT
+    1,
+    leave_type_id,
+    2026,
+    total_days,
+    0,
+    total_days
+FROM leave_types
+WHERE leave_code IN ('VL', 'SL', 'EL');
+
