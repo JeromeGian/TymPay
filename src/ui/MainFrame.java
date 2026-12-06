@@ -7,7 +7,6 @@ import javax.swing.JFrame;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 
-import model.Employee;
 import model.SystemConstants;
 import model.User;
 
@@ -24,14 +23,12 @@ public class MainFrame extends JFrame {
 
     private static final String CARD_LOGIN = "login";
     private static final String CARD_DASHBOARD = "dashboard";
-    private static final String CARD_REQUEST = "request";
 
     private CardLayout cardLayout = new CardLayout();
     private JPanel cards = new JPanel(cardLayout);
 
     private LoginFrame loginPanel;
     private JPanel dashboardPanel; // depends on who is logged in
-    private EmployeeRequestFrame requestPanel;
 
     public MainFrame() {
         setDefaultCloseOperation(EXIT_ON_CLOSE);
@@ -48,13 +45,12 @@ public class MainFrame extends JFrame {
         showLogin();
     }
 
-    /** Shows the login screen and removes active user panels. */
+    /** Shows the login screen and removes the previous user's dashboard. */
     public void showLogin() {
         loginPanel.clearFields();
         cardLayout.show(cards, CARD_LOGIN);
         setTitle("TymPay - Login");
         removeDashboard();
-        removeRequestPanel();
     }
 
     /** Creates and shows the dashboard that matches the user's role. */
@@ -63,7 +59,7 @@ public class MainFrame extends JFrame {
         String title;
 
         if (user.getUserRole().equals(SystemConstants.ROLE_EMPLOYEE)) {
-            panel = new EmployeeDashboardFrame(this, user);
+            panel = new EmployeeDashboardPanel(this, user);
             title = "TymPay - Employee Portal";
         } else if (user.getUserRole().equals(SystemConstants.ROLE_MANAGER)) {
             panel = new ManagerDashboardFrame(this);
@@ -82,27 +78,10 @@ public class MainFrame extends JFrame {
         setTitle(title);
     }
 
-    /** Shows the Employee Request panel inside CardLayout. */
-    public void showEmployeeRequest(User user, Employee employee) {
-        if (requestPanel == null) {
-            requestPanel = new EmployeeRequestFrame(this, user, employee);
-            cards.add(requestPanel, CARD_REQUEST);
-        }
-        cardLayout.show(cards, CARD_REQUEST);
-        setTitle("TymPay - Employee Requests");
-    }
-
     private void removeDashboard() {
         if (dashboardPanel != null) {
             cards.remove(dashboardPanel);
             dashboardPanel = null;
-        }
-    }
-
-    private void removeRequestPanel() {
-        if (requestPanel != null) {
-            cards.remove(requestPanel);
-            requestPanel = null;
         }
     }
 }
