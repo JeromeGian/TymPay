@@ -43,6 +43,47 @@ public class Payroll {
     private LocalDateTime dateProcessed;
     private int processedBy;
 
+    // Contribution names
+    public static final String DEDUCTION_SSS = "SSS";
+    public static final String DEDUCTION_PHILHEALTH = "PhilHealth";
+    public static final String DEDUCTION_PAGIBIG = "Pag-IBIG";
+    public static final String DEDUCTION_WITHHOLDING_TAX = "Withholding Tax";
+    public static final String DEDUCTION_LATE_ABSENCE = "Late and Absences";
+
+    private final java.util.List<PayrollDeduction> deductions = new java.util.ArrayList<>();
+
+    public java.util.List<PayrollDeduction> getDeductions() {
+        return deductions;
+    }
+
+    public void setDeductions(java.util.List<PayrollDeduction> items) {
+        this.deductions.clear();
+        if (items != null) {
+            this.deductions.addAll(items);
+        }
+    }
+
+    /** Builds itemized deduction entries from the structured deduction fields. */
+    public java.util.List<PayrollDeduction> toDeductionRows() {
+        java.util.List<PayrollDeduction> rows = new java.util.ArrayList<>();
+        addIfPositive(rows, DEDUCTION_SSS, sssContribution, "SSS contribution");
+        addIfPositive(rows, DEDUCTION_PHILHEALTH, philhealthContribution, "PhilHealth contribution");
+        addIfPositive(rows, DEDUCTION_PAGIBIG, pagibigContribution, "Pag-IBIG contribution");
+        addIfPositive(rows, DEDUCTION_WITHHOLDING_TAX, withholdingTax, "Withholding tax");
+        addIfPositive(rows, DEDUCTION_LATE_ABSENCE, lateAbsenceDeduction, "Late and absence deduction");
+        return rows;
+    }
+
+    private void addIfPositive(java.util.List<PayrollDeduction> rows, String name,
+            BigDecimal amount, String desc) {
+        BigDecimal scaled = scaleMoney(amount);
+        if (scaled.compareTo(BigDecimal.ZERO) > 0) {
+            PayrollDeduction row = new PayrollDeduction(name, scaled, desc);
+            row.setPayrollId(this.payrollId);
+            rows.add(row);
+        }
+    }
+    
     public Payroll() {
         this.basicPay = scaleMoney(BigDecimal.ZERO);
         this.overtimePay = scaleMoney(BigDecimal.ZERO);

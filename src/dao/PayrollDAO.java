@@ -2,8 +2,10 @@ package dao;
 
 import db.DBConnection;
 import model.Payroll;
+import model.PayrollDeduction;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -12,56 +14,98 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 
 public class PayrollDAO {
 
     public boolean savePayroll(Payroll payroll) throws SQLException {
-        String sql = "INSERT INTO payroll "
+        String insertPayrollSql = "INSERT INTO payroll "
                 + "(employee_id, pay_period_start, pay_period_end, basic_pay, overtime_pay, "
-                + "sss_contribution, philhealth_contribution, pagibig_contribution, "
-                + "withholding_tax, late_absence_deduction, gross_pay, total_deductions, net_pay, "
-                + "payroll_status, processed_by) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "gross_pay, total_deductions, net_pay, payroll_status, processed_by) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(
-                     sql, Statement.RETURN_GENERATED_KEYS)) {
+        String insertDeductionSql = "INSERT INTO payroll_deductions "
+                + "(payroll_id, deduction_name, deduction_amount, description) "
+                + "VALUES (?, ?, ?, ?)";
 
-            stmt.setInt(1, payroll.getEmployeeId());
-            stmt.setDate(2, payroll.getPayPeriodStart() != null ? Date.valueOf(payroll.getPayPeriodStart()) : null);
-            stmt.setDate(3, payroll.getPayPeriodEnd() != null ? Date.valueOf(payroll.getPayPeriodEnd()) : null);
-            stmt.setBigDecimal(4, payroll.getBasicPay());
-            stmt.setBigDecimal(5, payroll.getOvertimePay());
-            stmt.setBigDecimal(6, payroll.getSssContribution());
-            stmt.setBigDecimal(7, payroll.getPhilhealthContribution());
-            stmt.setBigDecimal(8, payroll.getPagibigContribution());
-            stmt.setBigDecimal(9, payroll.getWithholdingTax());
-            stmt.setBigDecimal(10, payroll.getLateAbsenceDeduction());
-            stmt.setBigDecimal(11, payroll.getGrossPay());
-            stmt.setBigDecimal(12, payroll.getTotalDeductions());
-            stmt.setBigDecimal(13, payroll.getNetPay());
-            stmt.setString(14, payroll.getPayrollStatus() != null ? payroll.getPayrollStatus() : Payroll.STATUS_DRAFT);
+        try (Connection conn = DBConnection.getConnection()) {
+            boolean previousAutoCommit = conn.getAutoCommit();
+            conn.setAutoCommit(false);
 
-            if (payroll.getProcessedBy() > 0) {
-                stmt.setInt(15, payroll.getProcessedBy());
-            } else {
-                stmt.setNull(15, Types.INTEGER);
-            }
+            try {
+                int generatedId = 0;
 
-            int affected = stmt.executeUpdate();
+                try (PreparedStatement stmt = conn.prepareStatement(
+                        insertPayrollSql, Statement.RETURN_GENERATED_KEYS)) {
 
-            if (affected > 0) {
-                try (ResultSet keys = stmt.getGeneratedKeys()) {
-                    if (keys.next()) {
-                        payroll.setPayrollId(keys.getInt(1));
+                    stmt.setInt(1, payroll.getEmployeeId());
+                    stmt.setDate(2, payroll.getPayPeriodStart() != null
+                            ? Date.valueOf(payroll.getPayPeriodStart()) : null);
+                    stmt.setDate(3, payroll.getPayPeriodEnd() != null
+                            ? Date.valueOf(payroll.getPayPeriodEnd()) : null);
+                    stmt.setBigDecimal(4, safeMoney(payroll.getBasicPay()));
+                    stmt.setBigDecimal(5, safeMoney(payroll.getOvertimePay()));
+                    stmt.setBigDecimal(6, safeMoney(payroll.getGrossPay()));
+                    stmt.setBigDecimal(7, safeMoney(payroll.getTotalDeductions()));
+                    stmt.setBigDecimal(8, safeMoney(payroll.getNetPay()));
+                    stmt.setString(9, payroll.getPayrollStatus() != null
+                            ? payroll.getPayrollStatus() : Payroll.STATUS_DRAFT);
+
+                    if (payroll.getProcessedBy() > 0) {
+                        stmt.setInt(10, payroll.getProcessedBy());
+                    } else {
+                        stmt.setNull(10, Types.INTEGER);
+                    }
+
+                    int affected = stmt.executeUpdate();
+                    if (affected == 0) {
+                        conn.rollback();
+                        return false;
+                    }
+
+                    try (ResultSet keys = stmt.getGeneratedKeys()) {
+                        if (keys.next()) {
+                            generatedId = keys.getInt(1);
+                            payroll.setPayrollId(generatedId);
+                        }
                     }
                 }
+
+                List<PayrollDeduction> deductionRows = payroll.getDeductions().isEmpty()
+                        ? payroll.toDeductionRows()
+                        : payroll.getDeductions();
+
+                if (!deductionRows.isEmpty() && generatedId > 0) {
+                    try (PreparedStatement dedStmt = conn.prepareStatement(insertDeductionSql)) {
+                        for (PayrollDeduction item : deductionRows) {
+                            BigDecimal amount = safeMoney(item.getDeductionAmount());
+                            if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+                                continue;
+                            }
+                            item.setPayrollId(generatedId);
+                            dedStmt.setInt(1, generatedId);
+                            dedStmt.setString(2, item.getDeductionName());
+                            dedStmt.setBigDecimal(3, amount);
+                            dedStmt.setString(4, item.getDescription());
+                            dedStmt.addBatch();
+                        }
+                        dedStmt.executeBatch();
+                    }
+                }
+
+                conn.commit();
                 return true;
+            } catch (SQLException ex) {
+                conn.rollback();
+                throw ex;
+            } finally {
+                conn.setAutoCommit(previousAutoCommit);
             }
         }
-
-        return false;
     }
 
     public boolean updatePayrollStatus(int payrollId, String status) throws SQLException {
@@ -82,6 +126,7 @@ public class PayrollDAO {
             java.time.LocalDate end) throws SQLException {
 
         List<Payroll> list = new ArrayList<>();
+        Map<Integer, Payroll> byPayrollId = new HashMap<>();
 
         String sql = "SELECT p.*, e.employee_name, e.position "
                 + "FROM payroll p "
@@ -99,7 +144,8 @@ public class PayrollDAO {
                 while (rs.next()) {
                     Payroll p = new Payroll();
 
-                    p.setPayrollId(rs.getInt("payroll_id"));
+                    int payrollId = rs.getInt("payroll_id");
+                    p.setPayrollId(payrollId);
                     p.setEmployeeId(rs.getInt("employee_id"));
                     p.setEmployeeName(rs.getString("employee_name"));
                     p.setPosition(rs.getString("position"));
@@ -111,20 +157,86 @@ public class PayrollDAO {
 
                     p.setBasicPay(rs.getBigDecimal("basic_pay"));
                     p.setOvertimePay(rs.getBigDecimal("overtime_pay"));
-                    p.setSssContribution(rs.getBigDecimal("sss_contribution"));
-                    p.setPhilhealthContribution(rs.getBigDecimal("philhealth_contribution"));
-                    p.setPagibigContribution(rs.getBigDecimal("pagibig_contribution"));
-                    p.setWithholdingTax(rs.getBigDecimal("withholding_tax"));
-                    p.setLateAbsenceDeduction(rs.getBigDecimal("late_absence_deduction"));
                     p.setPayrollStatus(rs.getString("payroll_status"));
                     p.setProcessedBy(rs.getInt("processed_by"));
 
                     list.add(p);
+                    byPayrollId.put(payrollId, p);
                 }
+            }
+
+            if (!byPayrollId.isEmpty()) {
+                loadDeductionsForPayrolls(conn, byPayrollId);
             }
         }
 
         return list;
+    }
+
+    private void loadDeductionsForPayrolls(Connection conn, Map<Integer, Payroll> byPayrollId)
+            throws SQLException {
+
+        StringBuilder placeholders = new StringBuilder();
+        for (int i = 0; i < byPayrollId.size(); i++) {
+            if (i > 0) {
+                placeholders.append(", ");
+            }
+            placeholders.append("?");
+        }
+
+        String sql = "SELECT deduction_id, payroll_id, deduction_name, deduction_amount, "
+                + "description, created_at "
+                + "FROM payroll_deductions "
+                + "WHERE payroll_id IN (" + placeholders + ") "
+                + "ORDER BY deduction_id";
+
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+            int idx = 1;
+            for (Integer payrollId : byPayrollId.keySet()) {
+                stmt.setInt(idx++, payrollId);
+            }
+
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    int payrollId = rs.getInt("payroll_id");
+                    Payroll payroll = byPayrollId.get(payrollId);
+                    if (payroll == null) {
+                        continue;
+                    }
+
+                    PayrollDeduction item = new PayrollDeduction();
+                    item.setDeductionId(rs.getInt("deduction_id"));
+                    item.setPayrollId(payrollId);
+                    item.setDeductionName(rs.getString("deduction_name"));
+                    item.setDeductionAmount(rs.getBigDecimal("deduction_amount"));
+                    item.setDescription(rs.getString("description"));
+                    item.setCreatedAt(rs.getTimestamp("created_at"));
+
+                    payroll.getDeductions().add(item);
+                    applyDeductionToField(payroll, item.getDeductionName(), item.getDeductionAmount());
+                }
+            }
+        }
+    }
+
+    private void applyDeductionToField(Payroll payroll, String name, BigDecimal amount) {
+        if (name == null) {
+            return;
+        }
+        String normalized = name.trim().toLowerCase(Locale.ENGLISH);
+        BigDecimal value = safeMoney(amount);
+
+        if (normalized.contains("sss")) {
+            payroll.setSssContribution(safeMoney(payroll.getSssContribution()).add(value));
+        } else if (normalized.contains("philhealth")) {
+            payroll.setPhilhealthContribution(safeMoney(payroll.getPhilhealthContribution()).add(value));
+        } else if (normalized.contains("pag-ibig") || normalized.contains("pagibig") || normalized.contains("hdmf")) {
+            payroll.setPagibigContribution(safeMoney(payroll.getPagibigContribution()).add(value));
+        } else if (normalized.contains("tax") || normalized.contains("withholding")) {
+            payroll.setWithholdingTax(safeMoney(payroll.getWithholdingTax()).add(value));
+        } else if (normalized.contains("late") || normalized.contains("absent") || normalized.contains("absence")) {
+            payroll.setLateAbsenceDeduction(safeMoney(payroll.getLateAbsenceDeduction()).add(value));
+        }
     }
 
     public BigDecimal getMonthlyBasicSalary(int employeeId) throws SQLException {
@@ -171,5 +283,9 @@ public class PayrollDAO {
         }
 
         return BigDecimal.ZERO;
+    }
+
+    private BigDecimal safeMoney(BigDecimal value) {
+        return Objects.requireNonNullElse(value, BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
     }
 }
