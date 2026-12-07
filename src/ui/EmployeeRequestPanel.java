@@ -3,19 +3,18 @@ package ui;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Font;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
+import java.math.BigDecimal;
+import java.sql.SQLException;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
-import java.util.ArrayList;
+import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -33,42 +32,44 @@ import javax.swing.border.EmptyBorder;
 
 import model.Employee;
 import model.EmployeeRequest;
+import model.LeaveRequest;
+import model.LeaveType;
+import model.RequestHistoryItem;
 import model.User;
+import service.EmployeeRequestService;
 
-/** Employee request panel: leave, overtime, and time correction. */
+/**
+ * Employee request content panel. The EmployeeDashboardPanel owns the shared sidebar
+ * and switches to this panel through its internal CardLayout.
+ *
+ * Leave requests are persisted in leave_requests. Overtime and time corrections
+ * are persisted in employee_requests.
+ */
 public class EmployeeRequestPanel extends JPanel {
 
     private static final long serialVersionUID = 1L;
 
-    private static final Color NAVY = new Color(34, 56, 79);
-    private static final Color NAVY_LIGHT = new Color(68, 98, 127);
-    private static final Color RED = new Color(200, 16, 30);
     private static final Color BG = new Color(238, 243, 246);
     private static final Color GREEN = new Color(39, 124, 66);
     private static final Color TEXT = new Color(25, 25, 25);
     private static final Color LINE = new Color(218, 222, 225);
 
-    private static final DateTimeFormatter DATE_FORMAT =
+    private static final DateTimeFormatter INPUT_DATE_FORMAT =
             DateTimeFormatter.ofPattern("MM/dd/yyyy", Locale.ENGLISH);
     private static final DateTimeFormatter DISPLAY_DATE_FORMAT =
-            DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH);
-    private static final DateTimeFormatter TIME_FORMAT =
+            DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH);
+    private static final DateTimeFormatter INPUT_TIME_FORMAT =
             DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
 
-    private final MainFrame mainFrame;
-    private final User user;
     private final Employee employee;
-
-    // These records are kept in memory for this screen only.
-    // Replace this list with EmployeeRequestDAO calls when the MySQL table is ready.
-    private final List<EmployeeRequest> employeeRequests = new ArrayList<EmployeeRequest>();
-    private int nextRequestId = 1;
+    private final EmployeeRequestService requestService = new EmployeeRequestService();
+    private final Map<String, LeaveType> leaveTypesByName = new LinkedHashMap<>();
 
     private JComboBox<String> cmbRequestType;
+    private JComboBox<String> cmbLeaveType;
     private JPanel detailsPanel;
     private JTextArea txtReason;
 
-    private JComboBox<String> cmbLeaveType;
     private JTextField txtStartDate;
     private JTextField txtEndDate;
     private JTextField txtRequestDate;
@@ -77,123 +78,31 @@ public class EmployeeRequestPanel extends JPanel {
     private JTextField txtCorrectedTimeOut;
 
     private JPanel requestsListPanel;
-    private JLabel lblEmptyRequests;
 
+    /** Signature retained to match the EmployeeDashboardPanel integration. */
     public EmployeeRequestPanel(MainFrame mainFrame, User user, Employee employee) {
-        this.mainFrame = mainFrame;
-        this.user = user;
         this.employee = employee;
 
         setBackground(BG);
         setLayout(null);
 
-        initSidebar();
         initRequestPage();
+        loadLeaveTypes();
+        rebuildDynamicFields();
         refreshRequestsList();
-    }
-
-    private void initSidebar() {
-        JPanel sidebar = new JPanel(null);
-        sidebar.setBackground(NAVY);
-        sidebar.setBounds(0, 0, 190, 600);
-        add(sidebar);
-
-        JLabel lblCompany = new JLabel("TymPay Company");
-        lblCompany.setFont(new Font("SansSerif", Font.BOLD, 17));
-        lblCompany.setForeground(Color.WHITE);
-        lblCompany.setBounds(18, 30, 170, 24);
-        sidebar.add(lblCompany);
-
-        JLabel lblPortal = new JLabel("Employee Portal");
-        lblPortal.setFont(new Font("SansSerif", Font.PLAIN, 13));
-        lblPortal.setForeground(Color.WHITE);
-        lblPortal.setBounds(25, 54, 150, 20);
-        sidebar.add(lblPortal);
-
-        JButton btnTimeIn = navButton("Time in", 140);
-        btnTimeIn.addActionListener(e -> mainFrame.showDashboard(user));
-        sidebar.add(btnTimeIn);
-
-        JButton btnTimesheet = navButton("Timesheet", 184);
-        btnTimesheet.addActionListener(e -> showNotReady("Timesheet"));
-        sidebar.add(btnTimesheet);
-
-        JButton btnRequest = navButton("Request", 226);
-        btnRequest.setBackground(NAVY_LIGHT);
-        btnRequest.setOpaque(true);
-        btnRequest.setContentAreaFilled(true);
-        sidebar.add(btnRequest);
-
-        JButton btnPayslips = navButton("Payslips", 268);
-        btnPayslips.addActionListener(e -> showNotReady("Payslips"));
-        sidebar.add(btnPayslips);
-
-        RoundedPanel userBox = new RoundedPanel(10, NAVY_LIGHT);
-        userBox.setBounds(10, 516, 170, 36);
-        sidebar.add(userBox);
-
-        JLabel lblAvatar = new JLabel("E", SwingConstants.CENTER) {
-            private static final long serialVersionUID = 1L;
-
-            @Override
-            protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(RED);
-                g2.fillOval(0, 0, getWidth(), getHeight());
-                g2.dispose();
-                super.paintComponent(g);
-            }
-        };
-        lblAvatar.setForeground(Color.WHITE);
-        lblAvatar.setBounds(6, 4, 28, 28);
-        userBox.add(lblAvatar);
-
-        JLabel lblEmployee = new JLabel("Employee");
-        lblEmployee.setFont(new Font("SansSerif", Font.BOLD, 12));
-        lblEmployee.setForeground(Color.WHITE);
-        lblEmployee.setBounds(42, 2, 120, 16);
-        userBox.add(lblEmployee);
-
-        JLabel lblLogout = new JLabel("Log out");
-        lblLogout.setFont(new Font("SansSerif", Font.PLAIN, 11));
-        lblLogout.setForeground(Color.WHITE);
-        lblLogout.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        lblLogout.setBounds(42, 17, 120, 14);
-        lblLogout.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                mainFrame.showLogin();
-            }
-        });
-        userBox.add(lblLogout);
-    }
-
-    private JButton navButton(String text, int y) {
-        JButton button = new JButton(text);
-        button.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        button.setForeground(Color.WHITE);
-        button.setBackground(NAVY);
-        button.setOpaque(false);
-        button.setBorderPainted(false);
-        button.setFocusPainted(false);
-        button.setContentAreaFilled(false);
-        button.setHorizontalAlignment(SwingConstants.LEFT);
-        button.setBounds(12, y, 166, 32);
-        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        return button;
     }
 
     private void initRequestPage() {
         JLabel lblTitle = new JLabel("Requests");
-        lblTitle.setFont(new Font("SansSerif", Font.BOLD, 34));
+        lblTitle.setFont(new Font("SansSerif", Font.BOLD, 32));
         lblTitle.setForeground(Color.BLACK);
-        lblTitle.setBounds(212, 24, 400, 42);
+        lblTitle.setBounds(22, 20, 400, 42);
         add(lblTitle);
 
         JLabel lblSubtitle = new JLabel("Ask for leave, overtime, or time correction");
         lblSubtitle.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        lblSubtitle.setBounds(214, 68, 500, 22);
+        lblSubtitle.setForeground(new Color(90, 90, 90));
+        lblSubtitle.setBounds(24, 62, 500, 22);
         add(lblSubtitle);
 
         initNewRequestCard();
@@ -202,29 +111,29 @@ public class EmployeeRequestPanel extends JPanel {
 
     private void initNewRequestCard() {
         RoundedPanel card = new RoundedPanel(18, Color.WHITE);
-        card.setBounds(210, 108, 405, 468);
+        card.setBounds(20, 100, 385, 475);
         add(card);
 
-        JLabel lblCardTitle = new JLabel("New Requests");
+        JLabel lblCardTitle = new JLabel("New Request");
         lblCardTitle.setFont(new Font("SansSerif", Font.BOLD, 14));
         lblCardTitle.setBounds(16, 12, 250, 22);
         card.add(lblCardTitle);
 
         JLabel lblRequestType = new JLabel("Request type");
         lblRequestType.setFont(new Font("SansSerif", Font.BOLD, 11));
-        lblRequestType.setBounds(14, 42, 375, 17);
+        lblRequestType.setBounds(14, 42, 350, 17);
         card.add(lblRequestType);
 
-        cmbRequestType = new JComboBox<String>(new String[] {
+        cmbRequestType = new JComboBox<>(new String[] {
                 "Leave", "Overtime", "Time Correction"
         });
         cmbRequestType.setFont(new Font("SansSerif", Font.PLAIN, 12));
-        cmbRequestType.setBounds(14, 61, 377, 28);
+        cmbRequestType.setBounds(14, 61, 355, 28);
         card.add(cmbRequestType);
 
         detailsPanel = new JPanel(null);
         detailsPanel.setOpaque(false);
-        detailsPanel.setBounds(14, 98, 377, 305);
+        detailsPanel.setBounds(14, 98, 355, 310);
         card.add(detailsPanel);
 
         JButton btnSubmit = new JButton("Send to manager");
@@ -234,18 +143,59 @@ public class EmployeeRequestPanel extends JPanel {
         btnSubmit.setOpaque(true);
         btnSubmit.setBorderPainted(false);
         btnSubmit.setFocusPainted(false);
-        btnSubmit.setBounds(14, 418, 142, 32);
+        btnSubmit.setBounds(14, 425, 145, 32);
         btnSubmit.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         btnSubmit.addActionListener(e -> submitRequest());
         card.add(btnSubmit);
 
         cmbRequestType.addActionListener(e -> rebuildDynamicFields());
-        rebuildDynamicFields();
+    }
+
+    private void initMyRequestsCard() {
+        RoundedPanel card = new RoundedPanel(18, Color.WHITE);
+        card.setBounds(420, 100, 370, 475);
+        add(card);
+
+        JLabel lblTitle = new JLabel("My Requests");
+        lblTitle.setFont(new Font("SansSerif", Font.BOLD, 14));
+        lblTitle.setBounds(18, 12, 250, 22);
+        card.add(lblTitle);
+
+        JPanel divider = new JPanel();
+        divider.setBackground(LINE);
+        divider.setBounds(0, 45, 370, 1);
+        card.add(divider);
+
+        requestsListPanel = new JPanel();
+        requestsListPanel.setBackground(Color.WHITE);
+        requestsListPanel.setLayout(new BoxLayout(requestsListPanel, BoxLayout.Y_AXIS));
+
+        JScrollPane scrollPane = new JScrollPane(requestsListPanel);
+        scrollPane.setBounds(0, 47, 370, 425);
+        scrollPane.setBorder(null);
+        scrollPane.getViewport().setBackground(Color.WHITE);
+        scrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        card.add(scrollPane);
+    }
+
+    private void loadLeaveTypes() {
+        try {
+            List<LeaveType> types = requestService.getLeaveTypes();
+            leaveTypesByName.clear();
+            for (LeaveType type : types) {
+                leaveTypesByName.put(type.getLeaveName(), type);
+            }
+        } catch (SQLException ex) {
+            showDatabaseError("Unable to load leave categories", ex);
+        }
     }
 
     private void rebuildDynamicFields() {
-        detailsPanel.removeAll();
+        if (detailsPanel == null) {
+            return;
+        }
 
+        detailsPanel.removeAll();
         cmbLeaveType = null;
         txtStartDate = null;
         txtEndDate = null;
@@ -259,15 +209,17 @@ public class EmployeeRequestPanel extends JPanel {
         int y = 0;
 
         if ("Leave".equals(selectedType)) {
-            cmbLeaveType = new JComboBox<String>(new String[] {
-                    "Service Incentive", "Emergency", "Vacation", "Sick", "Maternity",
-                    "Paternity", "Solo Parent", "Special Leave for Women", "VAWC",
-                    "Adoption"
-            });
+            cmbLeaveType = new JComboBox<>(leaveTypesByName.keySet().toArray(new String[0]));
+            if (leaveTypesByName.isEmpty()) {
+                cmbLeaveType.addItem("No leave categories found");
+                cmbLeaveType.setEnabled(false);
+            }
             y = addComboField(detailsPanel, "Leave category", cmbLeaveType, y);
+
             txtStartDate = new JTextField();
             txtStartDate.setToolTipText("MM/dd/yyyy");
             y = addTextField(detailsPanel, "Start date (MM/DD/YYYY)", txtStartDate, y);
+
             txtEndDate = new JTextField();
             txtEndDate.setToolTipText("MM/dd/yyyy");
             y = addTextField(detailsPanel, "End date (MM/DD/YYYY)", txtEndDate, y);
@@ -275,6 +227,7 @@ public class EmployeeRequestPanel extends JPanel {
             txtRequestDate = new JTextField();
             txtRequestDate.setToolTipText("MM/dd/yyyy");
             y = addTextField(detailsPanel, "Overtime date (MM/DD/YYYY)", txtRequestDate, y);
+
             txtOvertimeHours = new JTextField();
             txtOvertimeHours.setToolTipText("Example: 1.5");
             y = addTextField(detailsPanel, "Requested overtime hours", txtOvertimeHours, y);
@@ -282,13 +235,20 @@ public class EmployeeRequestPanel extends JPanel {
             txtRequestDate = new JTextField();
             txtRequestDate.setToolTipText("MM/dd/yyyy");
             y = addTextField(detailsPanel, "Attendance date (MM/DD/YYYY)", txtRequestDate, y);
+
             txtCorrectedTimeIn = new JTextField();
-            txtCorrectedTimeIn.setToolTipText("HH:mm, 24-hour time; may be left blank");
+            txtCorrectedTimeIn.setToolTipText("HH:mm, 24-hour format; may be blank");
             y = addTextField(detailsPanel, "Corrected time in (HH:MM)", txtCorrectedTimeIn, y);
+
             txtCorrectedTimeOut = new JTextField();
-            txtCorrectedTimeOut.setToolTipText("HH:mm, 24-hour time; may be left blank");
+            txtCorrectedTimeOut.setToolTipText("HH:mm, 24-hour format; may be blank");
             y = addTextField(detailsPanel, "Corrected time out (HH:MM)", txtCorrectedTimeOut, y);
         }
+
+        JLabel lblReason = new JLabel("Reason");
+        lblReason.setFont(new Font("SansSerif", Font.BOLD, 11));
+        lblReason.setBounds(0, y, 355, 15);
+        detailsPanel.add(lblReason);
 
         txtReason = new JTextArea();
         txtReason.setFont(new Font("SansSerif", Font.PLAIN, 12));
@@ -298,13 +258,8 @@ public class EmployeeRequestPanel extends JPanel {
                 BorderFactory.createLineBorder(new Color(150, 150, 150)),
                 new EmptyBorder(5, 6, 5, 6)));
         JScrollPane reasonScroll = new JScrollPane(txtReason);
+        reasonScroll.setBounds(0, y + 17, 355, 54);
         reasonScroll.setBorder(null);
-        reasonScroll.setBounds(0, y + 17, 377, 54);
-
-        JLabel lblReason = new JLabel("Reason");
-        lblReason.setFont(new Font("SansSerif", Font.BOLD, 11));
-        lblReason.setBounds(0, y, 377, 15);
-        detailsPanel.add(lblReason);
         detailsPanel.add(reasonScroll);
 
         detailsPanel.revalidate();
@@ -314,11 +269,11 @@ public class EmployeeRequestPanel extends JPanel {
     private int addTextField(JPanel panel, String labelText, JTextField field, int y) {
         JLabel label = new JLabel(labelText);
         label.setFont(new Font("SansSerif", Font.BOLD, 11));
-        label.setBounds(0, y, 377, 15);
+        label.setBounds(0, y, 355, 15);
         panel.add(label);
 
         field.setFont(new Font("SansSerif", Font.PLAIN, 12));
-        field.setBounds(0, y + 17, 377, 27);
+        field.setBounds(0, y + 17, 355, 27);
         panel.add(field);
         return y + 48;
     }
@@ -326,129 +281,175 @@ public class EmployeeRequestPanel extends JPanel {
     private int addComboField(JPanel panel, String labelText, JComboBox<String> combo, int y) {
         JLabel label = new JLabel(labelText);
         label.setFont(new Font("SansSerif", Font.BOLD, 11));
-        label.setBounds(0, y, 377, 15);
+        label.setBounds(0, y, 355, 15);
         panel.add(label);
 
         combo.setFont(new Font("SansSerif", Font.PLAIN, 12));
-        combo.setBounds(0, y + 17, 377, 27);
+        combo.setBounds(0, y + 17, 355, 27);
         panel.add(combo);
         return y + 48;
     }
 
-    private void initMyRequestsCard() {
-        RoundedPanel card = new RoundedPanel(18, Color.WHITE);
-        card.setBounds(630, 108, 355, 468);
-        add(card);
-
-        JLabel lblTitle = new JLabel("My Requests");
-        lblTitle.setFont(new Font("SansSerif", Font.BOLD, 14));
-        lblTitle.setBounds(18, 12, 250, 22);
-        card.add(lblTitle);
-
-        JPanel divider = new JPanel();
-        divider.setBackground(LINE);
-        divider.setBounds(0, 45, 355, 1);
-        card.add(divider);
-
-        requestsListPanel = new JPanel();
-        requestsListPanel.setBackground(Color.WHITE);
-        requestsListPanel.setLayout(new BoxLayout(requestsListPanel, BoxLayout.Y_AXIS));
-
-        JScrollPane scrollPane = new JScrollPane(requestsListPanel);
-        scrollPane.setBounds(0, 47, 355, 421);
-        scrollPane.setBorder(null);
-        scrollPane.getViewport().setBackground(Color.WHITE);
-        scrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        card.add(scrollPane);
-    }
-
     private void submitRequest() {
-        String selectedType = (String) cmbRequestType.getSelectedItem();
-        String reason = txtReason.getText().trim();
+        if (employee == null || employee.getEmployeeId() <= 0) {
+            showValidationError("Your employee profile could not be loaded. Please log in again or contact the administrator.");
+            return;
+        }
 
+        String selectedType = (String) cmbRequestType.getSelectedItem();
+        String reason = txtReason == null ? "" : txtReason.getText().trim();
         if (reason.isEmpty()) {
             showValidationError("Please provide a reason for your request.");
             return;
         }
 
-        EmployeeRequest request = new EmployeeRequest();
-        request.setRequestId(nextRequestId);
-        request.setEmployeeId(employee.getEmployeeId());
-        request.setReason(reason);
-        request.setRequestStatus(EmployeeRequest.STATUS_PENDING);
-        request.setDateSubmitted(LocalDateTime.now());
-
         try {
             if ("Leave".equals(selectedType)) {
-                LocalDate startDate = LocalDate.parse(txtStartDate.getText().trim(), DATE_FORMAT);
-                LocalDate endDate = LocalDate.parse(txtEndDate.getText().trim(), DATE_FORMAT);
-
-                if (endDate.isBefore(startDate)) {
-                    showValidationError("The leave end date cannot be earlier than the start date.");
-                    return;
-                }
-
-                request.setRequestType(EmployeeRequest.TYPE_LEAVE);
-                request.setLeaveType((String) cmbLeaveType.getSelectedItem());
-                request.setStartDate(startDate);
-                request.setEndDate(endDate);
-
+                submitLeave(reason);
             } else if ("Overtime".equals(selectedType)) {
-                LocalDate overtimeDate = LocalDate.parse(txtRequestDate.getText().trim(), DATE_FORMAT);
-                double hours = Double.parseDouble(txtOvertimeHours.getText().trim());
-
-                if (hours <= 0 || hours > 24) {
-                    showValidationError("Overtime hours must be greater than 0 and no more than 24.");
-                    return;
-                }
-
-                request.setRequestType(EmployeeRequest.TYPE_OVERTIME);
-                request.setRequestDate(overtimeDate);
-                request.setOvertimeHours(hours);
-
+                submitOvertime(reason);
             } else {
-                LocalDate attendanceDate = LocalDate.parse(txtRequestDate.getText().trim(), DATE_FORMAT);
-                String timeInText = txtCorrectedTimeIn.getText().trim();
-                String timeOutText = txtCorrectedTimeOut.getText().trim();
-
-                if (timeInText.isEmpty() && timeOutText.isEmpty()) {
-                    showValidationError("Enter at least one corrected time-in or time-out value.");
-                    return;
-                }
-
-                request.setRequestType(EmployeeRequest.TYPE_TIME_CORRECTION);
-                request.setRequestDate(attendanceDate);
-
-                if (!timeInText.isEmpty()) {
-                    request.setCorrectedTimeIn(LocalTime.parse(timeInText, TIME_FORMAT));
-                }
-                if (!timeOutText.isEmpty()) {
-                    request.setCorrectedTimeOut(LocalTime.parse(timeOutText, TIME_FORMAT));
-                }
+                submitTimeCorrection(reason);
             }
         } catch (DateTimeParseException ex) {
-            showValidationError("Please check the date (MM/DD/YYYY) or time (HH:MM, 24-hour format).\n"
-                    + "Example date: 12/23/2026. Example time: 08:00.");
-            return;
+            showValidationError("Check your date or time format. Use MM/DD/YYYY for dates and HH:MM (24-hour) for times.");
         } catch (NumberFormatException ex) {
             showValidationError("Enter overtime hours as a number, for example 1.5.");
+        } catch (IllegalArgumentException ex) {
+            showValidationError(ex.getMessage());
+        } catch (SQLException ex) {
+            showDatabaseError("Unable to submit your request", ex);
+        }
+    }
+
+    private void submitLeave(String reason) throws SQLException {
+        String selectedLeaveName = (String) cmbLeaveType.getSelectedItem();
+        LeaveType selectedLeaveType = leaveTypesByName.get(selectedLeaveName);
+        if (selectedLeaveType == null) {
+            showValidationError("No valid leave category is available. Check the leave_types table.");
             return;
         }
 
-        employeeRequests.add(request);
-        nextRequestId++;
-        refreshRequestsList();
-        clearForm();
+        LocalDate startDate = LocalDate.parse(txtStartDate.getText().trim(), INPUT_DATE_FORMAT);
+        LocalDate endDate = LocalDate.parse(txtEndDate.getText().trim(), INPUT_DATE_FORMAT);
+        if (endDate.isBefore(startDate)) {
+            showValidationError("The leave end date cannot be earlier than the start date.");
+            return;
+        }
+        if (startDate.getYear() != endDate.getYear()) {
+            showValidationError("Cross-year leave requests are not supported yet. Please submit separate requests for each calendar year.");
+            return;
+        }
 
-        JOptionPane.showMessageDialog(this,
-                "Your request has been added to My Requests as PENDING for this session.\n"
-                + "It has not yet been saved to MySQL or delivered to a manager.",
-                "Request submitted", JOptionPane.INFORMATION_MESSAGE);
+        long requestedDays = calculateLeaveDays(startDate, endDate, selectedLeaveType.getLeavePeriod());
+        if (requestedDays <= 0) {
+            showValidationError("The selected date range contains no counted leave days.");
+            return;
+        }
+
+        LeaveRequest request = new LeaveRequest();
+        request.setEmployeeId(employee.getEmployeeId());
+        request.setLeaveTypeId(selectedLeaveType.getLeaveTypeId());
+        request.setStartDate(startDate);
+        request.setEndDate(endDate);
+        request.setTotalDays(BigDecimal.valueOf(requestedDays));
+        request.setReason(reason);
+
+        if (requestService.submitLeaveRequest(request)) {
+            completeSubmission("Your leave request was saved successfully. It is now Pending review.");
+        } else {
+            showValidationError("The leave request was not saved. Please check the entered information.");
+        }
+    }
+
+    private void submitOvertime(String reason) throws SQLException {
+        LocalDate requestDate = LocalDate.parse(txtRequestDate.getText().trim(), INPUT_DATE_FORMAT);
+        BigDecimal hours = new BigDecimal(txtOvertimeHours.getText().trim());
+
+        if (hours.signum() <= 0 || hours.compareTo(new BigDecimal("24.00")) > 0) {
+            showValidationError("Overtime hours must be greater than 0 and no more than 24.");
+            return;
+        }
+
+        EmployeeRequest request = new EmployeeRequest();
+        request.setEmployeeId(employee.getEmployeeId());
+        request.setRequestType(EmployeeRequest.TYPE_OVERTIME);
+        request.setRequestDate(requestDate);
+        request.setOvertimeHours(hours.doubleValue());
+        request.setReason(reason);
+
+        if (requestService.submitOvertimeOrCorrection(request)) {
+            completeSubmission("Your overtime request was saved successfully. It is now Pending review.");
+        } else {
+            showValidationError("The overtime request was not saved.");
+        }
+    }
+
+    private void submitTimeCorrection(String reason) throws SQLException {
+        LocalDate attendanceDate = LocalDate.parse(txtRequestDate.getText().trim(), INPUT_DATE_FORMAT);
+        String timeInText = txtCorrectedTimeIn.getText().trim();
+        String timeOutText = txtCorrectedTimeOut.getText().trim();
+
+        if (timeInText.isEmpty() && timeOutText.isEmpty()) {
+            showValidationError("Enter at least one corrected time-in or time-out value.");
+            return;
+        }
+
+        EmployeeRequest request = new EmployeeRequest();
+        request.setEmployeeId(employee.getEmployeeId());
+        request.setRequestType(EmployeeRequest.TYPE_TIME_CORRECTION);
+        request.setRequestDate(attendanceDate);
+        request.setOvertimeHours(0.0);
+        request.setReason(reason);
+
+        if (!timeInText.isEmpty()) {
+            request.setCorrectedTimeIn(LocalTime.parse(timeInText, INPUT_TIME_FORMAT));
+        }
+        if (!timeOutText.isEmpty()) {
+            request.setCorrectedTimeOut(LocalTime.parse(timeOutText, INPUT_TIME_FORMAT));
+        }
+        if (request.getCorrectedTimeIn() != null && request.getCorrectedTimeOut() != null
+                && request.getCorrectedTimeOut().isBefore(request.getCorrectedTimeIn())) {
+            showValidationError("Corrected time-out cannot be earlier than corrected time-in.");
+            return;
+        }
+
+        if (requestService.submitOvertimeOrCorrection(request)) {
+            completeSubmission("Your time correction request was saved successfully. It is now Pending review.");
+        } else {
+            showValidationError("The time correction request was not saved.");
+        }
+    }
+
+    /**
+     * Temporary leave-day rule: Annual leave counts Monday-Friday; Per Event leave
+     * counts every calendar day. Public holidays are not excluded because the
+     * current database has no holiday calendar. Confirm this rule against policy.
+     */
+    private long calculateLeaveDays(LocalDate start, LocalDate end, String leavePeriod) {
+        if ("Per Event".equalsIgnoreCase(leavePeriod)) {
+            return ChronoUnit.DAYS.between(start, end) + 1;
+        }
+
+        long days = 0;
+        for (LocalDate date = start; !date.isAfter(end); date = date.plusDays(1)) {
+            if (date.getDayOfWeek() != DayOfWeek.SATURDAY
+                    && date.getDayOfWeek() != DayOfWeek.SUNDAY) {
+                days++;
+            }
+        }
+        return days;
+    }
+
+    private void completeSubmission(String message) throws SQLException {
+        clearForm();
+        refreshRequestsList();
+        JOptionPane.showMessageDialog(this, message, "Request submitted", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private void clearForm() {
         cmbRequestType.setSelectedItem("Leave");
-        if (cmbLeaveType != null) {
+        if (cmbLeaveType != null && cmbLeaveType.getItemCount() > 0) {
             cmbLeaveType.setSelectedIndex(0);
         }
         if (txtStartDate != null) txtStartDate.setText("");
@@ -460,96 +461,82 @@ public class EmployeeRequestPanel extends JPanel {
         if (txtReason != null) txtReason.setText("");
     }
 
-    private void refreshRequestsList() {
+    public void refreshRequestsList() {
         requestsListPanel.removeAll();
+        try {
+            List<RequestHistoryItem> history = requestService.getMyRequestHistory(
+                    employee == null ? 0 : employee.getEmployeeId());
 
-        if (employeeRequests.isEmpty()) {
-            lblEmptyRequests = new JLabel("No requests submitted yet.", SwingConstants.CENTER);
-            lblEmptyRequests.setFont(new Font("SansSerif", Font.PLAIN, 13));
-            lblEmptyRequests.setForeground(new Color(110, 110, 110));
-            lblEmptyRequests.setAlignmentX(CENTER_ALIGNMENT);
-            requestsListPanel.add(Box.createVerticalStrut(140));
-            requestsListPanel.add(lblEmptyRequests);
-        } else {
-            for (int i = employeeRequests.size() - 1; i >= 0; i--) {
-                requestsListPanel.add(createRequestRow(employeeRequests.get(i)));
+            if (history.isEmpty()) {
+                addEmptyState("No requests submitted yet.");
+            } else {
+                for (RequestHistoryItem item : history) {
+                    requestsListPanel.add(createRequestRow(item));
+                }
             }
+        } catch (SQLException | IllegalArgumentException ex) {
+            addEmptyState("Unable to load requests. Check the database connection.");
+            ex.printStackTrace();
         }
 
         requestsListPanel.revalidate();
         requestsListPanel.repaint();
     }
 
-    private JPanel createRequestRow(EmployeeRequest request) {
+    private void addEmptyState(String message) {
+        JLabel lblEmpty = new JLabel(message, SwingConstants.CENTER);
+        lblEmpty.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        lblEmpty.setForeground(new Color(110, 110, 110));
+        lblEmpty.setAlignmentX(CENTER_ALIGNMENT);
+        requestsListPanel.add(Box.createVerticalStrut(130));
+        requestsListPanel.add(lblEmpty);
+    }
+
+    private JPanel createRequestRow(RequestHistoryItem item) {
         JPanel row = new JPanel(null);
         row.setBackground(Color.WHITE);
-        row.setPreferredSize(new java.awt.Dimension(335, 76));
-        row.setMinimumSize(new java.awt.Dimension(335, 76));
-        row.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, 76));
+        row.setPreferredSize(new java.awt.Dimension(345, 82));
+        row.setMinimumSize(new java.awt.Dimension(345, 82));
+        row.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, 82));
 
-        JLabel lblRequestName = new JLabel(getRequestTitle(request));
+        JLabel lblRequestName = new JLabel(item.getTitle());
         lblRequestName.setFont(new Font("SansSerif", Font.BOLD, 13));
-        lblRequestName.setBounds(18, 12, 210, 20);
+        lblRequestName.setBounds(16, 10, 220, 20);
         row.add(lblRequestName);
 
-        JLabel lblSummary = new JLabel(getRequestSummary(request));
-        lblSummary.setFont(new Font("SansSerif", Font.PLAIN, 11));
+        JLabel lblSummary = new JLabel(item.getSummary());
+        lblSummary.setFont(new Font("SansSerif", Font.PLAIN, 10));
         lblSummary.setForeground(TEXT);
-        lblSummary.setBounds(18, 35, 220, 18);
+        lblSummary.setBounds(16, 34, 225, 18);
         row.add(lblSummary);
 
-        JLabel lblStatus = new JLabel(formatStatus(request.getRequestStatus()), SwingConstants.CENTER);
+        JLabel lblStatus = new JLabel(formatStatus(item.getRequestStatus()), SwingConstants.CENTER);
         lblStatus.setFont(new Font("SansSerif", Font.PLAIN, 10));
         lblStatus.setOpaque(true);
-        lblStatus.setBorder(new EmptyBorder(6, 9, 6, 9));
-        lblStatus.setBounds(245, 20, 88, 27);
-        lblStatus.setBackground(getStatusColor(request.getRequestStatus()));
+        lblStatus.setBorder(new EmptyBorder(5, 7, 5, 7));
+        lblStatus.setBounds(246, 22, 88, 26);
+        lblStatus.setBackground(getStatusColor(item.getRequestStatus()));
         row.add(lblStatus);
 
         JPanel rowDivider = new JPanel();
         rowDivider.setBackground(LINE);
-        rowDivider.setBounds(0, 75, 355, 1);
+        rowDivider.setBounds(0, 81, 365, 1);
         row.add(rowDivider);
-
         return row;
     }
 
-    private String getRequestTitle(EmployeeRequest request) {
-        if (EmployeeRequest.TYPE_LEAVE.equals(request.getRequestType())) {
-            return request.getLeaveType() + " Leave";
-        }
-        if (EmployeeRequest.TYPE_OVERTIME.equals(request.getRequestType())) {
-            return "Overtime";
-        }
-        return "Time Correction";
-    }
-
-    private String getRequestSummary(EmployeeRequest request) {
-        if (EmployeeRequest.TYPE_LEAVE.equals(request.getRequestType())) {
-            return request.getStartDate().format(DISPLAY_DATE_FORMAT) + " - "
-                    + request.getEndDate().format(DISPLAY_DATE_FORMAT);
-        }
-        if (EmployeeRequest.TYPE_OVERTIME.equals(request.getRequestType())) {
-            return request.getRequestDate().format(DISPLAY_DATE_FORMAT) + "  -  "
-                    + String.format(Locale.ENGLISH, "%.2f hrs", request.getOvertimeHours());
-        }
-        return request.getRequestDate().format(DISPLAY_DATE_FORMAT);
-    }
-
     private String formatStatus(String status) {
-        if (status == null || status.isEmpty()) {
-            return "Pending";
-        }
-        String lower = status.toLowerCase(Locale.ENGLISH);
-        return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
+        return status == null || status.trim().isEmpty() ? "Pending" : status;
     }
 
     private Color getStatusColor(String status) {
-        if (EmployeeRequest.STATUS_APPROVED.equalsIgnoreCase(status)) {
+        if (LeaveRequest.STATUS_APPROVED.equalsIgnoreCase(status)
+                || EmployeeRequest.STATUS_APPROVED.equalsIgnoreCase(status)) {
             return new Color(153, 235, 177);
         }
-        if (EmployeeRequest.STATUS_REJECTED.equalsIgnoreCase(status)) {
-            return new Color(255, 133, 139);
+        if (LeaveRequest.STATUS_REJECTED.equalsIgnoreCase(status)
+                || EmployeeRequest.STATUS_REJECTED.equalsIgnoreCase(status)) {
+            return new Color(255, 183, 186);
         }
         return new Color(255, 229, 139);
     }
@@ -558,7 +545,9 @@ public class EmployeeRequestPanel extends JPanel {
         JOptionPane.showMessageDialog(this, message, "Check your entry", JOptionPane.WARNING_MESSAGE);
     }
 
-    private void showNotReady(String page) {
-        JOptionPane.showMessageDialog(this, page + " page is not implemented yet.");
+    private void showDatabaseError(String action, SQLException ex) {
+        JOptionPane.showMessageDialog(this,
+                action + ".\n\nDatabase message: " + ex.getMessage(),
+                "Database error", JOptionPane.ERROR_MESSAGE);
     }
 }
