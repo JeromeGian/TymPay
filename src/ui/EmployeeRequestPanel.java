@@ -3,11 +3,6 @@ package ui;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Font;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -40,9 +35,6 @@ public class EmployeeRequestPanel extends JPanel {
 
     private static final long serialVersionUID = 1L;
 
-    private static final Color NAVY = new Color(34, 56, 79);
-    private static final Color NAVY_LIGHT = new Color(68, 98, 127);
-    private static final Color RED = new Color(200, 16, 30);
     private static final Color BG = new Color(238, 243, 246);
     private static final Color GREEN = new Color(39, 124, 66);
     private static final Color TEXT = new Color(25, 25, 25);
@@ -55,8 +47,6 @@ public class EmployeeRequestPanel extends JPanel {
     private static final DateTimeFormatter TIME_FORMAT =
             DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
 
-    private final MainFrame mainFrame;
-    private final User user;
     private final Employee employee;
 
     // These records are kept in memory for this screen only.
@@ -80,120 +70,28 @@ public class EmployeeRequestPanel extends JPanel {
     private JLabel lblEmptyRequests;
 
     public EmployeeRequestPanel(MainFrame mainFrame, User user, Employee employee) {
-        this.mainFrame = mainFrame;
-        this.user = user;
         this.employee = employee;
 
         setBackground(BG);
         setLayout(null);
+        setPreferredSize(new java.awt.Dimension(810, 600));
 
-        initSidebar();
+        // The sidebar is owned by EmployeeDashboardPanel and stays visible
+        // while CardLayout switches between employee sections.
         initRequestPage();
         refreshRequestsList();
-    }
-
-    private void initSidebar() {
-        JPanel sidebar = new JPanel(null);
-        sidebar.setBackground(NAVY);
-        sidebar.setBounds(0, 0, 190, 600);
-        add(sidebar);
-
-        JLabel lblCompany = new JLabel("TymPay Company");
-        lblCompany.setFont(new Font("SansSerif", Font.BOLD, 17));
-        lblCompany.setForeground(Color.WHITE);
-        lblCompany.setBounds(18, 30, 170, 24);
-        sidebar.add(lblCompany);
-
-        JLabel lblPortal = new JLabel("Employee Portal");
-        lblPortal.setFont(new Font("SansSerif", Font.PLAIN, 13));
-        lblPortal.setForeground(Color.WHITE);
-        lblPortal.setBounds(25, 54, 150, 20);
-        sidebar.add(lblPortal);
-
-        JButton btnTimeIn = navButton("Time in", 140);
-        btnTimeIn.addActionListener(e -> mainFrame.showDashboard(user));
-        sidebar.add(btnTimeIn);
-
-        JButton btnTimesheet = navButton("Timesheet", 184);
-        btnTimesheet.addActionListener(e -> showNotReady("Timesheet"));
-        sidebar.add(btnTimesheet);
-
-        JButton btnRequest = navButton("Request", 226);
-        btnRequest.setBackground(NAVY_LIGHT);
-        btnRequest.setOpaque(true);
-        btnRequest.setContentAreaFilled(true);
-        sidebar.add(btnRequest);
-
-        JButton btnPayslips = navButton("Payslips", 268);
-        btnPayslips.addActionListener(e -> showNotReady("Payslips"));
-        sidebar.add(btnPayslips);
-
-        RoundedPanel userBox = new RoundedPanel(10, NAVY_LIGHT);
-        userBox.setBounds(10, 516, 170, 36);
-        sidebar.add(userBox);
-
-        JLabel lblAvatar = new JLabel("E", SwingConstants.CENTER) {
-            private static final long serialVersionUID = 1L;
-
-            @Override
-            protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(RED);
-                g2.fillOval(0, 0, getWidth(), getHeight());
-                g2.dispose();
-                super.paintComponent(g);
-            }
-        };
-        lblAvatar.setForeground(Color.WHITE);
-        lblAvatar.setBounds(6, 4, 28, 28);
-        userBox.add(lblAvatar);
-
-        JLabel lblEmployee = new JLabel("Employee");
-        lblEmployee.setFont(new Font("SansSerif", Font.BOLD, 12));
-        lblEmployee.setForeground(Color.WHITE);
-        lblEmployee.setBounds(42, 2, 120, 16);
-        userBox.add(lblEmployee);
-
-        JLabel lblLogout = new JLabel("Log out");
-        lblLogout.setFont(new Font("SansSerif", Font.PLAIN, 11));
-        lblLogout.setForeground(Color.WHITE);
-        lblLogout.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        lblLogout.setBounds(42, 17, 120, 14);
-        lblLogout.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                mainFrame.showLogin();
-            }
-        });
-        userBox.add(lblLogout);
-    }
-
-    private JButton navButton(String text, int y) {
-        JButton button = new JButton(text);
-        button.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        button.setForeground(Color.WHITE);
-        button.setBackground(NAVY);
-        button.setOpaque(false);
-        button.setBorderPainted(false);
-        button.setFocusPainted(false);
-        button.setContentAreaFilled(false);
-        button.setHorizontalAlignment(SwingConstants.LEFT);
-        button.setBounds(12, y, 166, 32);
-        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        return button;
     }
 
     private void initRequestPage() {
         JLabel lblTitle = new JLabel("Requests");
         lblTitle.setFont(new Font("SansSerif", Font.BOLD, 34));
         lblTitle.setForeground(Color.BLACK);
-        lblTitle.setBounds(212, 24, 400, 42);
+        lblTitle.setBounds(22, 24, 400, 42);
         add(lblTitle);
 
         JLabel lblSubtitle = new JLabel("Ask for leave, overtime, or time correction");
         lblSubtitle.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        lblSubtitle.setBounds(214, 68, 500, 22);
+        lblSubtitle.setBounds(24, 68, 500, 22);
         add(lblSubtitle);
 
         initNewRequestCard();
@@ -202,7 +100,7 @@ public class EmployeeRequestPanel extends JPanel {
 
     private void initNewRequestCard() {
         RoundedPanel card = new RoundedPanel(18, Color.WHITE);
-        card.setBounds(210, 108, 405, 468);
+        card.setBounds(20, 108, 405, 468);
         add(card);
 
         JLabel lblCardTitle = new JLabel("New Requests");
@@ -337,7 +235,7 @@ public class EmployeeRequestPanel extends JPanel {
 
     private void initMyRequestsCard() {
         RoundedPanel card = new RoundedPanel(18, Color.WHITE);
-        card.setBounds(630, 108, 355, 468);
+        card.setBounds(440, 108, 355, 468);
         add(card);
 
         JLabel lblTitle = new JLabel("My Requests");

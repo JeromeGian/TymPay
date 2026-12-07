@@ -1,7 +1,10 @@
 package ui;
 
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Cursor;
+import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
@@ -31,55 +34,81 @@ import model.User;
 import service.AttendanceService;
 
 /**
- * Employee portal (first screen after login).
- * Request screen is connected via CardLayout; Timesheet and Payslips are not working yet.
+ * Main Employee Portal panel. The sidebar remains visible while CardLayout
+ * switches between Home, Timesheet, Request, and Payslips content panels.
  */
 public class EmployeeDashboardPanel extends JPanel {
 
     private static final long serialVersionUID = 1L;
 
-    private static final Color NAVY = new Color(34, 56, 79);
+    private static final int SIDEBAR_WIDTH = 190;
+    private static final int PANEL_WIDTH = 1000;
+    private static final int PANEL_HEIGHT = 600;
+
+    private static final Color NAVY = new Color(11, 37, 59);
     private static final Color NAVY_LIGHT = new Color(68, 98, 127);
     private static final Color RED = new Color(200, 16, 30);
     private static final Color GREEN = new Color(51, 204, 92);
     private static final Color BG = new Color(238, 243, 246);
     private static final Color GRAY_BOX = new Color(229, 229, 229);
 
-    private User user;
-    private Employee employee;
-    private AttendanceService attendanceService = new AttendanceService();
+    private static final String CARD_HOME = "HOME";
+    private static final String CARD_TIMESHEET = "TIMESHEET";
+    private static final String CARD_REQUEST = "REQUEST";
+    private static final String CARD_PAYSLIPS = "PAYSLIPS";
+
+    private final MainFrame mainFrame;
+    private final User user;
+    private final Employee employee;
+    private final AttendanceService attendanceService = new AttendanceService();
+
+    private final CardLayout contentLayout = new CardLayout();
+    private final JPanel contentPanel = new JPanel(contentLayout);
+
+    private JPanel homePanel;
+    private EmployeeTimesheetPanel timesheetPanel;
+    private EmployeeRequestPanel requestPanel;
+    private EmployeePayslipPanel payslipPanel;
+
+    private JButton btnTimeInNav;
+    private JButton btnTimesheetNav;
+    private JButton btnRequestNav;
+    private JButton btnPayslipsNav;
 
     private JLabel lblClock;
     private JLabel lblTimeInValue;
     private JLabel lblTimeOutValue;
     private CircleButton btnTimeIn;
     private Timer clockTimer;
-    private MainFrame mainFrame;
+    private String currentCard = CARD_HOME;
 
     public EmployeeDashboardPanel(MainFrame mainFrame, User user) {
         this.mainFrame = mainFrame;
         this.user = user;
-        this.employee = new EmployeeDAO().findById(user.getEmployeeId());
+        this.employee = loadEmployee(user);
 
         setBackground(BG);
-        setLayout(null);
+        setLayout(new BorderLayout());
+        setPreferredSize(new Dimension(PANEL_WIDTH, PANEL_HEIGHT));
 
         initSidebar();
-        initHeader();
-        initTimeInCard();
-        initSummaryCard();
-        initLeaveCard();
-
-        loadTodayAttendance();
-        startClock();
+        initContentCards();
+        showSection(CARD_HOME);
     }
 
-    // ---------------- SIDEBAR --------------
+    private Employee loadEmployee(User currentUser) {
+        if (currentUser == null || currentUser.getEmployeeId() == null) {
+            return null;
+        }
+        return new EmployeeDAO().findById(currentUser.getEmployeeId());
+    }
+
+    // ---------------- SIDEBAR ----------------
     private void initSidebar() {
         JPanel sidebar = new JPanel(null);
         sidebar.setBackground(NAVY);
-        sidebar.setBounds(0, 0, 190, 600);
-        add(sidebar);
+        sidebar.setPreferredSize(new Dimension(SIDEBAR_WIDTH, PANEL_HEIGHT));
+        sidebar.setMinimumSize(new Dimension(SIDEBAR_WIDTH, PANEL_HEIGHT));
 
         JLabel lblCompany = new JLabel("TymPay Company");
         lblCompany.setFont(new Font("SansSerif", Font.BOLD, 17));
@@ -93,30 +122,27 @@ public class EmployeeDashboardPanel extends JPanel {
         lblPortal.setBounds(25, 54, 150, 20);
         sidebar.add(lblPortal);
 
-        JButton btnTimeInNav = navButton("Time in", 140);
-        btnTimeInNav.setBackground(NAVY_LIGHT);
-        btnTimeInNav.setOpaque(true);
-        btnTimeInNav.setContentAreaFilled(true);
+        btnTimeInNav = navButton("Time in", 140);
+        btnTimeInNav.addActionListener(e -> showSection(CARD_HOME));
         sidebar.add(btnTimeInNav);
 
-        JButton btnTimesheet = navButton("Timesheet", 184);
-        btnTimesheet.addActionListener(e -> comingSoon("Timesheet"));
-        sidebar.add(btnTimesheet);
+        btnTimesheetNav = navButton("Timesheet", 184);
+        btnTimesheetNav.addActionListener(e -> showSection(CARD_TIMESHEET));
+        sidebar.add(btnTimesheetNav);
 
-        JButton btnRequest = navButton("Request", 226);
-        btnRequest.addActionListener(e -> mainFrame.showEmployeeRequest(user, employee));
-        sidebar.add(btnRequest);
+        btnRequestNav = navButton("Request", 226);
+        btnRequestNav.addActionListener(e -> showSection(CARD_REQUEST));
+        sidebar.add(btnRequestNav);
 
-        JButton btnPayslips = navButton("Payslips", 268);
-        btnPayslips.addActionListener(e -> comingSoon("Payslips"));
-        sidebar.add(btnPayslips);
+        btnPayslipsNav = navButton("Payslips", 268);
+        btnPayslipsNav.addActionListener(e -> showSection(CARD_PAYSLIPS));
+        sidebar.add(btnPayslipsNav);
 
-        // user box at the bottom
         RoundedPanel userBox = new RoundedPanel(10, NAVY_LIGHT);
         userBox.setBounds(10, 516, 170, 36);
         sidebar.add(userBox);
 
-        JLabel lblAvatar = new JLabel("E", SwingConstants.CENTER) {
+        JLabel lblAvatar = new JLabel(getEmployeeInitial(), SwingConstants.CENTER) {
             private static final long serialVersionUID = 1L;
 
             @Override
@@ -147,40 +173,134 @@ public class EmployeeDashboardPanel extends JPanel {
         lblLogout.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                // TODO: proper logout / end session
+                stopClock();
                 mainFrame.showLogin();
             }
         });
         userBox.add(lblLogout);
+
+        add(sidebar, BorderLayout.WEST);
+    }
+
+    private String getEmployeeInitial() {
+        if (employee != null && employee.getFirstName() != null
+                && !employee.getFirstName().trim().isEmpty()) {
+            return employee.getFirstName().trim().substring(0, 1).toUpperCase(Locale.ENGLISH);
+        }
+        return "E";
     }
 
     private JButton navButton(String text, int y) {
-        JButton b = new JButton(text);
-        b.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        b.setForeground(Color.WHITE);
-        b.setBackground(NAVY);
-        b.setOpaque(false);
-        b.setBorderPainted(false);
-        b.setFocusPainted(false);
-        b.setContentAreaFilled(false);
-        b.setHorizontalAlignment(SwingConstants.LEFT);
-        b.setBounds(12, y, 166, 32);
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        return b;
+        JButton button = new JButton(text);
+        button.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        button.setForeground(Color.WHITE);
+        button.setBackground(NAVY);
+        button.setOpaque(false);
+        button.setBorderPainted(false);
+        button.setFocusPainted(false);
+        button.setContentAreaFilled(false);
+        button.setHorizontalAlignment(SwingConstants.LEFT);
+        button.setBounds(12, y, 166, 42);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return button;
     }
 
-    // ---------------- HEADER ----------------
-    private void initHeader() {
-        JLabel lblGreeting = new JLabel(getGreeting() + ", " + employee.getFirstName() + "!");
+    private void updateNavigationHighlight(String selectedCard) {
+        setNavSelected(btnTimeInNav, CARD_HOME.equals(selectedCard));
+        setNavSelected(btnTimesheetNav, CARD_TIMESHEET.equals(selectedCard));
+        setNavSelected(btnRequestNav, CARD_REQUEST.equals(selectedCard));
+        setNavSelected(btnPayslipsNav, CARD_PAYSLIPS.equals(selectedCard));
+    }
+
+    private void setNavSelected(JButton button, boolean selected) {
+        if (button == null) return;
+        button.setBackground(selected ? NAVY_LIGHT : NAVY);
+        button.setOpaque(selected);
+        button.setContentAreaFilled(selected);
+    }
+
+    // ---------------- CONTENT CARDS ----------------
+    private void initContentCards() {
+        contentPanel.setBackground(BG);
+        homePanel = createHomePanel();
+        timesheetPanel = new EmployeeTimesheetPanel();
+        requestPanel = new EmployeeRequestPanel(mainFrame, user, employee);
+        payslipPanel = new EmployeePayslipPanel(employee);
+
+        contentPanel.add(homePanel, CARD_HOME);
+        contentPanel.add(timesheetPanel, CARD_TIMESHEET);
+        contentPanel.add(requestPanel, CARD_REQUEST);
+        contentPanel.add(payslipPanel, CARD_PAYSLIPS);
+
+        add(contentPanel, BorderLayout.CENTER);
+    }
+
+    private void showSection(String cardName) {
+        currentCard = cardName;
+        contentLayout.show(contentPanel, cardName);
+        updateNavigationHighlight(cardName);
+
+        if (CARD_HOME.equals(cardName)) {
+            startClock();
+        } else {
+            stopClock();
+        }
+    }
+
+    /** Exposes a clean hook for future database integration. */
+    public void setTimesheetRecords(List<Attendance> records) {
+        timesheetPanel.setAttendanceRecords(records);
+    }
+
+    /**
+     * UI hand-off for a released payroll record. The DAO/service layer can call
+     * this after loading payroll, employee, attendance summary, and deductions.
+     */
+    public void setPayslipData(java.time.LocalDate cutoffStart,
+            java.time.LocalDate cutoffEnd, int workedDays, String position,
+            java.math.BigDecimal basicPay, java.math.BigDecimal overtimePay,
+            java.math.BigDecimal grossPay, java.util.Map<String, java.math.BigDecimal> deductions,
+            java.math.BigDecimal totalDeductions, java.math.BigDecimal netPay) {
+        payslipPanel.setPayslipData(cutoffStart, cutoffEnd, workedDays, position,
+                basicPay, overtimePay, grossPay, deductions, totalDeductions, netPay);
+    }
+
+    /** Shows the empty payslip state, for example when no released payroll exists. */
+    public void clearPayslip() {
+        if (payslipPanel != null) {
+            payslipPanel.clearPayslip();
+        }
+    }
+
+    // ---------------- HOME / TIME-IN PAGE ----------------
+    private JPanel createHomePanel() {
+        JPanel panel = new JPanel(null);
+        panel.setBackground(BG);
+        panel.setPreferredSize(new Dimension(PANEL_WIDTH - SIDEBAR_WIDTH, PANEL_HEIGHT));
+
+        initHeader(panel);
+        initTimeInCard(panel);
+        initSummaryCard(panel);
+        initLeaveCard(panel);
+        loadTodayAttendance();
+
+        return panel;
+    }
+
+    private void initHeader(JPanel panel) {
+        String firstName = employee != null && employee.getFirstName() != null
+                ? employee.getFirstName() : "Employee";
+
+        JLabel lblGreeting = new JLabel(getGreeting() + ", " + firstName + "!");
         lblGreeting.setFont(new Font("SansSerif", Font.BOLD, 30));
-        lblGreeting.setBounds(212, 36, 600, 44);
-        add(lblGreeting);
+        lblGreeting.setBounds(22, 36, 600, 44);
+        panel.add(lblGreeting);
 
         JLabel lblDate = new JLabel(LocalDate.now().format(
                 DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH)));
         lblDate.setFont(new Font("SansSerif", Font.PLAIN, 15));
-        lblDate.setBounds(215, 82, 400, 22);
-        add(lblDate);
+        lblDate.setBounds(45, 82, 400, 22);
+        panel.add(lblDate);
     }
 
     private String getGreeting() {
@@ -190,11 +310,10 @@ public class EmployeeDashboardPanel extends JPanel {
         return "Good evening";
     }
 
-    // ---------------- TIME IN CARD ----------------
-    private void initTimeInCard() {
+    private void initTimeInCard(JPanel panel) {
         RoundedPanel card = new RoundedPanel(16, Color.WHITE);
-        card.setBounds(206, 155, 392, 274);
-        add(card);
+        card.setBounds(16, 155, 392, 274);
+        panel.add(card);
 
         lblClock = new JLabel("00:00:00", SwingConstants.CENTER);
         lblClock.setFont(new Font("SansSerif", Font.BOLD, 52));
@@ -214,7 +333,7 @@ public class EmployeeDashboardPanel extends JPanel {
 
         lblTimeInValue = infoBox(card, "Time in", "-", 17);
         lblTimeOutValue = infoBox(card, "Time out", "-", 148);
-        infoBox(card, "Shift", "8:00 - 5:00", 279); // TODO: get shift from database
+        infoBox(card, "Shift", "8:00 - 5:00", 279);
     }
 
     private JLabel infoBox(RoundedPanel card, String title, String value, int x) {
@@ -234,50 +353,53 @@ public class EmployeeDashboardPanel extends JPanel {
         return lblValue;
     }
 
-    // ---------------- WEEKLY SUMMARY CARD ----------------
-    private void initSummaryCard() {
+    private void initSummaryCard(JPanel panel) {
         RoundedPanel card = new RoundedPanel(16, Color.WHITE);
-        card.setBounds(630, 157, 355, 148);
-        add(card);
+        card.setBounds(440, 157, 355, 148);
+        panel.add(card);
 
         LocalDate today = LocalDate.now();
         LocalDate monday = today.minusDays(today.getDayOfWeek().getValue() - 1);
         LocalDate sunday = monday.plusDays(6);
         DateTimeFormatter df = DateTimeFormatter.ofPattern("MMMM d", Locale.ENGLISH);
+        String weekLabel = monday.getMonth() == sunday.getMonth()
+                ? monday.format(df) + " - " + sunday.getDayOfMonth()
+                : monday.format(df) + " - " + sunday.format(df);
 
-        JLabel lblWeek = new JLabel(monday.format(df) + " - " + sunday.getDayOfMonth());
+        JLabel lblWeek = new JLabel(weekLabel);
         lblWeek.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        lblWeek.setBounds(14, 10, 300, 22);
+        lblWeek.setBounds(14, 10, 320, 22);
         card.add(lblWeek);
 
-        int[] summary = attendanceService.getWeeklySummary(employee.getEmployeeId());
+        int[] summary = employee == null ? new int[] {0, 0}
+                : attendanceService.getWeeklySummary(employee.getEmployeeId());
 
-        addRow(card, "Days present", String.format("%.2f", (double) summary[0]), 42);
-        addRow(card, "Late minutes", String.format("%.2f", (double) summary[1]), 72);
-        addRow(card, "Overtime hours", "0.00", 102); // TODO: from approved overtime requests
+        addRow(card, "Days present", String.format(Locale.ENGLISH, "%.2f", (double) summary[0]), 42);
+        addRow(card, "Late minutes", String.format(Locale.ENGLISH, "%.2f", (double) summary[1]), 72);
+        addRow(card, "Overtime hours", "0.00", 102); // Connect to approved overtime later.
     }
 
-    // ---------------- LEAVE BALANCE CARD ----------------
-    private void initLeaveCard() {
+    private void initLeaveCard(JPanel panel) {
         RoundedPanel card = new RoundedPanel(16, Color.WHITE);
-        card.setBounds(630, 318, 355, 185);
-        add(card);
+        card.setBounds(440, 318, 355, 185);
+        panel.add(card);
 
         JLabel lblTitle = new JLabel("Leave balance");
         lblTitle.setFont(new Font("SansSerif", Font.PLAIN, 14));
         lblTitle.setBounds(14, 10, 300, 22);
         card.add(lblTitle);
 
-        List<LeaveBalance> balances = new LeaveBalanceDAO()
-                .findByEmployee(employee.getEmployeeId(), LocalDate.now().getYear());
+        List<LeaveBalance> balances = employee == null ? java.util.Collections.emptyList()
+                : new LeaveBalanceDAO().findByEmployee(employee.getEmployeeId(), LocalDate.now().getYear());
 
         String[] names = {"Vacation", "Sick", "Emergency", "Maternity"};
         int y = 42;
         for (String name : names) {
-            String value = "";
-            for (LeaveBalance lb : balances) {
-                if (lb.getLeaveName().startsWith(name)) {
-                    value = (int) lb.getRemainingLeaveCredits() + " days";
+            String value = "—";
+            for (LeaveBalance balance : balances) {
+                if (balance.getLeaveName() != null && balance.getLeaveName().startsWith(name)) {
+                    value = (int) balance.getRemainingLeaveCredits() + " days";
+                    break;
                 }
             }
             addRow(card, name, value, y);
@@ -297,38 +419,43 @@ public class EmployeeDashboardPanel extends JPanel {
         card.add(lblRight);
     }
 
-    // ---------------- ACTIONS ----------------
+    // ---------------- ATTENDANCE ACTIONS ----------------
     private void startClock() {
         if (clockTimer == null) {
             clockTimer = new Timer(1000, e -> updateClock());
         }
-        clockTimer.start();
+        if (!clockTimer.isRunning()) {
+            clockTimer.start();
+        }
         updateClock();
     }
 
-    @Override
-    public void addNotify() {
-        super.addNotify();
-        startClock();
-    }
-
-    // stop the clock when this card is hidden/removed
-    @Override
-    public void removeNotify() {
-        if (clockTimer != null) {
+    private void stopClock() {
+        if (clockTimer != null && clockTimer.isRunning()) {
             clockTimer.stop();
         }
+    }
+
+    @Override
+    public void removeNotify() {
+        stopClock();
         super.removeNotify();
     }
 
     private void updateClock() {
-        lblClock.setText(LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")));
+        if (lblClock != null) {
+            lblClock.setText(LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")));
+        }
     }
 
     private void loadTodayAttendance() {
+        if (employee == null) return;
+
         Attendance today = attendanceService.getToday(employee.getEmployeeId());
         if (today != null) {
-            lblTimeInValue.setText(formatTime(today.getTimeIn().toLocalTime()));
+            if (today.getTimeIn() != null) {
+                lblTimeInValue.setText(formatTime(today.getTimeIn().toLocalTime()));
+            }
             if (today.getTimeOut() != null) {
                 lblTimeOutValue.setText(formatTime(today.getTimeOut().toLocalTime()));
             }
@@ -337,28 +464,37 @@ public class EmployeeDashboardPanel extends JPanel {
     }
 
     private void handleTimeIn() {
-        String status = attendanceService.timeIn(employee.getEmployeeId());
-        if (status == null) {
-            JOptionPane.showMessageDialog(this, "You already timed in today.");
+        if (employee == null) {
+            JOptionPane.showMessageDialog(this,
+                    "No employee record is associated with this account.",
+                    "Unable to time in", JOptionPane.WARNING_MESSAGE);
             return;
         }
+
+        String status = attendanceService.timeIn(employee.getEmployeeId());
+        if (status == null) {
+            JOptionPane.showMessageDialog(this,
+                    "Time-in could not be recorded. You may already have a record for today, or the database may be unavailable.",
+                    "Time-in not recorded", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
         loadTodayAttendance();
         JOptionPane.showMessageDialog(this, "Time in recorded. Status: " + status);
-        // TODO: change button to "Time out" after timing in
     }
 
-    private String formatTime(LocalTime t) {
-        return t.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH));
+    private String formatTime(LocalTime time) {
+        return time.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH));
     }
 
-    private void comingSoon(String page) { // temporary dialog for unfinished screens
-        JOptionPane.showMessageDialog(this, page + " page is not done yet.");
+    private void showNotReady(String page) {
+        JOptionPane.showMessageDialog(this, page + " page is not implemented yet.");
     }
 
     // ---------------- ROUND BUTTON ----------------
     private static class CircleButton extends JButton {
         private static final long serialVersionUID = 1L;
-        private Color color;
+        private final Color color;
 
         CircleButton(String text, Color color) {
             super(text);
