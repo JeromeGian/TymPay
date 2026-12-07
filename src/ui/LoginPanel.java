@@ -18,7 +18,7 @@ import javax.swing.SwingConstants;
 import model.User;
 import service.AuthService;
 
-public class LoginFrame extends JPanel {
+public class LoginPanel extends JPanel {
 
     private static final long serialVersionUID = 1L;
 
@@ -30,7 +30,7 @@ public class LoginFrame extends JPanel {
     private AuthService authService = new AuthService();
     private MainFrame mainFrame;
 
-    public LoginFrame(MainFrame mainFrame) {
+    public LoginPanel(MainFrame mainFrame) {
         this.mainFrame = mainFrame;
         setBackground(NAVY);
         setLayout(null);
@@ -89,7 +89,7 @@ public class LoginFrame extends JPanel {
             @Override
             public void mouseClicked(MouseEvent e) {
                 // TODO: account recovery
-                JOptionPane.showMessageDialog(LoginFrame.this, "Account recovery is not available yet.");
+                JOptionPane.showMessageDialog(LoginPanel.this, "Account recovery is not available yet.");
             }
         });
         card.add(lblForgot);
@@ -109,7 +109,8 @@ public class LoginFrame extends JPanel {
     private void doLogin() {
         String username = txtUsername.getText().trim();
         String password = new String(txtPassword.getPassword());
-
+//        String username = "EMP-2601"; //Temporary login for easier testing
+//        String password = "1234";
         try {
             User user = authService.login(username, password);
 

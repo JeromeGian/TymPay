@@ -4,14 +4,17 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 
 import db.DBConnection;
+import model.SystemConstants;
 import model.User;
+import service.PasswordUtil;
 
 public class UserDAO {
 
     public User findByUsername(String username) {
-        String sql = "SELECT * FROM users WHERE username = ?";
+        String sql = "SELECT * FROM system_users WHERE username = ?";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
@@ -38,8 +41,99 @@ public class UserDAO {
         return null;
     }
 
+    /**
+     * Generates the next username in the format "EMP-" + 2-digit year + 2-digit sequence
+     * (e.g., "EMP-2601", "EMP-2602") based on existing usernames for that year.
+     */
+    public String generateNextUsername(Connection conn, int year) throws SQLException {
+        String yearTwoDigit = String.format("%02d", Math.abs(year) % 100);
+        String prefix = "EMP-" + yearTwoDigit;
+
+        String sql = "SELECT username FROM system_users WHERE username LIKE ? ORDER BY username DESC LIMIT 1";
+        int nextSeq = 1;
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, prefix + "%");
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    String lastUsername = rs.getString("username");
+                    String suffix = lastUsername.substring(prefix.length());
+                    try {
+                        nextSeq = Integer.parseInt(suffix) + 1;
+                    } catch (NumberFormatException ignored) {
+                        nextSeq = 1;
+                    }
+                }
+            }
+        }
+
+        return String.format("%s%02d", prefix, nextSeq);
+    }
+
+    /**
+     * Inserts a new user using an existing connection (for transactional use with addEmployee).
+     */
+    public boolean addUser(Connection conn, int employeeId, String username, String rawPassword, int employeePin, String userRole)
+            throws SQLException {
+        String sql = "INSERT INTO system_users "
+                + "(employee_id, username, password_hash, employee_pin_hash, user_role, account_status, login_attempts) "
+                + "VALUES (?, ?, ?, ?, ?, ?, 0)";
+
+        String passwordHash = (rawPassword != null && !rawPassword.isEmpty())
+                ? PasswordUtil.hash(rawPassword)
+                : null;
+        String pinHash = PasswordUtil.hash(String.valueOf(employeePin));
+        String role = (userRole != null && !userRole.isEmpty())
+                ? userRole
+                : SystemConstants.ROLE_EMPLOYEE;
+
+        try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setInt(1, employeeId);
+            ps.setString(2, username);
+            ps.setString(3, passwordHash);
+            ps.setString(4, pinHash);
+            ps.setString(5, role);
+            ps.setString(6, SystemConstants.ACCOUNT_ACTIVE);
+
+            return ps.executeUpdate() > 0;
+        }
+    }
+
+    /**
+     * Standalone addUser method that manages its own database connection.
+     */
+    public boolean addUser(int employeeId, String username, String rawPassword, int employeePin, String userRole) {
+        try (Connection conn = DBConnection.getConnection()) {
+            return addUser(conn, employeeId, username, rawPassword, employeePin, userRole);
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    /**
+     * Hashes and updates the password for the given user ID.
+     */
+    public boolean updatePassword(int userId, String newPassword) {
+        if (newPassword == null || newPassword.isEmpty()) {
+            return false;
+        }
+
+        String sql = "UPDATE system_users SET password_hash = ? WHERE user_id = ?";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setString(1, PasswordUtil.hash(newPassword));
+            ps.setInt(2, userId);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
     public void updateLoginAttempts(int userId, int attempts) {
-        String sql = "UPDATE users SET login_attempts = ? WHERE user_id = ?";
+        String sql = "UPDATE system_users SET login_attempts = ? WHERE user_id = ?";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, attempts);
@@ -51,7 +145,7 @@ public class UserDAO {
     }
 
     public void updateLastLogin(int userId) {
-        String sql = "UPDATE users SET last_login = NOW(), login_attempts = 0 WHERE user_id = ?";
+        String sql = "UPDATE system_users SET last_login = NOW(), login_attempts = 0 WHERE user_id = ?";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, userId);
@@ -60,6 +154,4 @@ public class UserDAO {
             e.printStackTrace();
         }
     }
-
-    // TODO: addUser, updatePassword, deactivateUser
 }

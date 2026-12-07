@@ -27,7 +27,7 @@ public class MainFrame extends JFrame {
     private CardLayout cardLayout = new CardLayout();
     private JPanel cards = new JPanel(cardLayout);
 
-    private LoginFrame loginPanel;
+    private LoginPanel loginPanel;
     private JPanel dashboardPanel; // depends on who is logged in
 
     public MainFrame() {
@@ -37,7 +37,7 @@ public class MainFrame extends JFrame {
         cards.setPreferredSize(new Dimension(SCREEN_WIDTH, SCREEN_HEIGHT));
         setContentPane(cards);
 
-        loginPanel = new LoginFrame(this);
+        loginPanel = new LoginPanel(this);
         cards.add(loginPanel, CARD_LOGIN);
 
         pack();
@@ -62,8 +62,11 @@ public class MainFrame extends JFrame {
             panel = new EmployeeDashboardPanel(this, user);
             title = "TymPay - Employee Portal";
         } else if (user.getUserRole().equals(SystemConstants.ROLE_MANAGER)) {
-            panel = new ManagerDashboardFrame(this);
+            panel = new ManagerDashboardPanel(this);
             title = "TymPay - Manager Portal";
+        } else if (user.getUserRole().equals(SystemConstants.ROLE_PAYROLL_CLERK)) { // match your SystemConstants name
+            panel = new PayclerkDashboardPanel(this, user);
+            title = "TymPay - Payroll Clerk Portal";
         } else {
             // TODO: Payroll Clerk dashboard
             JOptionPane.showMessageDialog(this,
