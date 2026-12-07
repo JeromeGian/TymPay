@@ -1,3 +1,4 @@
+
 package ui;
 
 import java.awt.CardLayout;
@@ -7,13 +8,14 @@ import javax.swing.JFrame;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 
-import model.Employee;
 import model.SystemConstants;
 import model.User;
 
 /**
- * The only window of the system.
- * Every screen is a JPanel that is swapped here using CardLayout.
+ * Main application window.
+ *
+ * Handles login and role-based dashboard navigation.
+ * Individual dashboards manage their own internal pages.
  */
 public class MainFrame extends JFrame {
 
@@ -24,88 +26,127 @@ public class MainFrame extends JFrame {
 
     private static final String CARD_LOGIN = "login";
     private static final String CARD_DASHBOARD = "dashboard";
-    private static final String CARD_REQUEST = "request";
 
-    private CardLayout cardLayout = new CardLayout();
-    private JPanel cards = new JPanel(cardLayout);
+    private final CardLayout cardLayout = new CardLayout();
+    private final JPanel cards = new JPanel(cardLayout);
 
     private LoginPanel loginPanel;
-    private JPanel dashboardPanel; // depends on who is logged in
-    private EmployeeRequestPanel requestPanel;
+    private JPanel dashboardPanel;
 
     public MainFrame() {
+
+        setTitle("TymPay");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setResizable(false);
 
-        cards.setPreferredSize(new Dimension(SCREEN_WIDTH, SCREEN_HEIGHT));
+        cards.setPreferredSize(
+            new Dimension(SCREEN_WIDTH, SCREEN_HEIGHT)
+        );
+
         setContentPane(cards);
 
+        // Initialize Login
         loginPanel = new LoginPanel(this);
         cards.add(loginPanel, CARD_LOGIN);
 
         pack();
         setLocationRelativeTo(null);
+
         showLogin();
     }
 
-    /** Shows the login screen and removes active user panels. */
+    // =====================================================
+    // LOGIN NAVIGATION
+    // =====================================================
+
     public void showLogin() {
-        loginPanel.clearFields();
-        cardLayout.show(cards, CARD_LOGIN);
-        setTitle("TymPay - Login");
+
         removeDashboard();
-        removeRequestPanel();
+
+        loginPanel.clearFields();
+
+        cardLayout.show(cards, CARD_LOGIN);
+
+        setTitle("TymPay - Login");
+        revalidate();
+        repaint();
     }
 
-    /** Creates and shows the dashboard that matches the user's role. */
-    public void showDashboard(User user) {
-        JPanel panel;
-        String title;
+    // =====================================================
+    // ROLE-BASED DASHBOARD NAVIGATION
+    // =====================================================
 
-        if (user.getUserRole().equals(SystemConstants.ROLE_EMPLOYEE)) {
-            panel = new EmployeeDashboardPanel(this, user);
-            title = "TymPay - Employee Portal";
-        } else if (user.getUserRole().equals(SystemConstants.ROLE_MANAGER)) {
-            panel = new ManagerDashboardPanel(this);
-            title = "TymPay - Manager Portal";
-        } else if (user.getUserRole().equals(SystemConstants.ROLE_PAYROLL_CLERK)) { // match your SystemConstants name
-            panel = new PayclerkDashboardPanel(this, user);
-            title = "TymPay - Payroll Clerk Portal";
-        } else {
-            // TODO: Payroll Clerk dashboard
-            JOptionPane.showMessageDialog(this,
-                    user.getUserRole() + " dashboard is not done yet.");
+    public void showDashboard(User user) {
+
+        if (user == null) {
+            JOptionPane.showMessageDialog(
+                this,
+                "Unable to load user information.",
+                "Login Error",
+                JOptionPane.ERROR_MESSAGE
+            );
             return;
         }
 
+        JPanel panel;
+        String title;
+
+        String role = user.getUserRole();
+
+        if (SystemConstants.ROLE_EMPLOYEE.equals(role)) {
+
+            panel = new EmployeeDashboardPanel(this, user);
+            title = "TymPay - Employee Portal";
+
+        } else if (SystemConstants.ROLE_MANAGER.equals(role)) {
+
+            panel = new ManagerDashboardPanel(this);
+            title = "TymPay - Manager Portal";
+
+        } else if (SystemConstants.ROLE_PAYROLL_CLERK.equals(role)) {
+
+            panel = new PayclerkDashboardPanel(this, user);
+            title = "TymPay - Payroll Clerk Portal";
+
+        } else {
+
+            JOptionPane.showMessageDialog(
+                this,
+                "Unrecognized user role: " + role,
+                "Access Error",
+                JOptionPane.ERROR_MESSAGE
+            );
+
+            return;
+        }
+
+        // Remove previously displayed dashboard
         removeDashboard();
+
+        // Register and display the appropriate dashboard
         dashboardPanel = panel;
+
         cards.add(dashboardPanel, CARD_DASHBOARD);
+
         cardLayout.show(cards, CARD_DASHBOARD);
+
         setTitle(title);
+
+        revalidate();
+        repaint();
     }
 
-    /** Shows the Employee Request panel inside CardLayout. */
-    public void showEmployeeRequest(User user, Employee employee) {
-        if (requestPanel == null) {
-            requestPanel = new EmployeeRequestPanel(this, user, employee);
-            cards.add(requestPanel, CARD_REQUEST);
-        }
-        cardLayout.show(cards, CARD_REQUEST);
-        setTitle("TymPay - Employee Requests");
-    }
+    // =====================================================
+    // DASHBOARD MANAGEMENT
+    // =====================================================
 
     private void removeDashboard() {
+
         if (dashboardPanel != null) {
+
             cards.remove(dashboardPanel);
             dashboardPanel = null;
-        }
-    }
 
-    private void removeRequestPanel() {
-        if (requestPanel != null) {
-            cards.remove(requestPanel);
-            requestPanel = null;
         }
     }
 }
