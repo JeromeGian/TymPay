@@ -3,48 +3,50 @@ package dao;
 import db.DBConnection;
 import model.Payroll;
 
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.math.BigDecimal;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
 
 public class PayrollDAO {
 
-    public List<ResultSet> unusedPlaceholder() {
-        return new ArrayList<>();
-    }
-
     public boolean savePayroll(Payroll payroll) throws SQLException {
-
         String sql = "INSERT INTO payroll "
-                + "(employee_id, cutoff_start, cutoff_end, basic_salary, "
-                + "overtime_pay, gross_salary, total_deductions, net_salary, "
+                + "(employee_id, pay_period_start, pay_period_end, basic_pay, overtime_pay, "
+                + "sss_contribution, philhealth_contribution, pagibig_contribution, "
+                + "withholding_tax, late_absence_deduction, gross_pay, total_deductions, net_pay, "
                 + "payroll_status, processed_by) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement stmt = conn.prepareStatement(
                      sql, Statement.RETURN_GENERATED_KEYS)) {
 
             stmt.setInt(1, payroll.getEmployeeId());
-            stmt.setDate(2, Date.valueOf(payroll.getCutoffStart()));
-            stmt.setDate(3, Date.valueOf(payroll.getCutoffEnd()));
-            stmt.setBigDecimal(4, payroll.getBasicSalary());
+            stmt.setDate(2, payroll.getPayPeriodStart() != null ? Date.valueOf(payroll.getPayPeriodStart()) : null);
+            stmt.setDate(3, payroll.getPayPeriodEnd() != null ? Date.valueOf(payroll.getPayPeriodEnd()) : null);
+            stmt.setBigDecimal(4, payroll.getBasicPay());
             stmt.setBigDecimal(5, payroll.getOvertimePay());
-            stmt.setBigDecimal(6, payroll.getGrossSalary());
-            stmt.setBigDecimal(7, payroll.getTotalDeductions());
-            stmt.setBigDecimal(8, payroll.getNetSalary());
-            stmt.setString(9, payroll.getPayrollStatus());
+            stmt.setBigDecimal(6, payroll.getSssContribution());
+            stmt.setBigDecimal(7, payroll.getPhilhealthContribution());
+            stmt.setBigDecimal(8, payroll.getPagibigContribution());
+            stmt.setBigDecimal(9, payroll.getWithholdingTax());
+            stmt.setBigDecimal(10, payroll.getLateAbsenceDeduction());
+            stmt.setBigDecimal(11, payroll.getGrossPay());
+            stmt.setBigDecimal(12, payroll.getTotalDeductions());
+            stmt.setBigDecimal(13, payroll.getNetPay());
+            stmt.setString(14, payroll.getPayrollStatus() != null ? payroll.getPayrollStatus() : Payroll.STATUS_DRAFT);
 
             if (payroll.getProcessedBy() > 0) {
-                stmt.setInt(10, payroll.getProcessedBy());
+                stmt.setInt(15, payroll.getProcessedBy());
             } else {
-                stmt.setNull(10, java.sql.Types.INTEGER);
+                stmt.setNull(15, Types.INTEGER);
             }
 
             int affected = stmt.executeUpdate();
@@ -62,11 +64,8 @@ public class PayrollDAO {
         return false;
     }
 
-    public boolean updatePayrollStatus(int payrollId, String status)
-            throws SQLException {
-
-        String sql = "UPDATE payroll SET payroll_status = ? "
-                + "WHERE payroll_id = ?";
+    public boolean updatePayrollStatus(int payrollId, String status) throws SQLException {
+        String sql = "UPDATE payroll SET payroll_status = ? WHERE payroll_id = ?";
 
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -84,9 +83,11 @@ public class PayrollDAO {
 
         List<Payroll> list = new ArrayList<>();
 
-        String sql = "SELECT * FROM payroll "
-                + "WHERE cutoff_start = ? AND cutoff_end = ? "
-                + "ORDER BY employee_id";
+        String sql = "SELECT p.*, e.employee_name, e.position "
+                + "FROM payroll p "
+                + "LEFT JOIN employees e ON p.employee_id = e.employee_id "
+                + "WHERE p.pay_period_start = ? AND p.pay_period_end = ? "
+                + "ORDER BY p.employee_id";
 
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -100,13 +101,21 @@ public class PayrollDAO {
 
                     p.setPayrollId(rs.getInt("payroll_id"));
                     p.setEmployeeId(rs.getInt("employee_id"));
-                    p.setCutoffStart(rs.getDate("cutoff_start").toLocalDate());
-                    p.setCutoffEnd(rs.getDate("cutoff_end").toLocalDate());
-                    p.setBasicSalary(rs.getBigDecimal("basic_salary"));
+                    p.setEmployeeName(rs.getString("employee_name"));
+                    p.setPosition(rs.getString("position"));
+
+                    Date startDate = rs.getDate("pay_period_start");
+                    Date endDate = rs.getDate("pay_period_end");
+                    p.setPayPeriodStart(startDate != null ? startDate.toLocalDate() : null);
+                    p.setPayPeriodEnd(endDate != null ? endDate.toLocalDate() : null);
+
+                    p.setBasicPay(rs.getBigDecimal("basic_pay"));
                     p.setOvertimePay(rs.getBigDecimal("overtime_pay"));
-                    p.setGrossSalary(rs.getBigDecimal("gross_salary"));
-                    p.setTotalDeductions(rs.getBigDecimal("total_deductions"));
-                    p.setNetSalary(rs.getBigDecimal("net_salary"));
+                    p.setSssContribution(rs.getBigDecimal("sss_contribution"));
+                    p.setPhilhealthContribution(rs.getBigDecimal("philhealth_contribution"));
+                    p.setPagibigContribution(rs.getBigDecimal("pagibig_contribution"));
+                    p.setWithholdingTax(rs.getBigDecimal("withholding_tax"));
+                    p.setLateAbsenceDeduction(rs.getBigDecimal("late_absence_deduction"));
                     p.setPayrollStatus(rs.getString("payroll_status"));
                     p.setProcessedBy(rs.getInt("processed_by"));
 
@@ -118,9 +127,7 @@ public class PayrollDAO {
         return list;
     }
 
-    public BigDecimal getMonthlyBasicSalary(int employeeId)
-            throws SQLException {
-
+    public BigDecimal getMonthlyBasicSalary(int employeeId) throws SQLException {
         String sql = "SELECT basic_salary FROM employees "
                 + "WHERE employee_id = ? AND employee_status = 'Active'";
 
