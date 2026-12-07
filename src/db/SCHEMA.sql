@@ -13,7 +13,7 @@ COLLATE utf8mb4_unicode_ci;
 
 USE tympay_db;
 
-
+/*
 -- =====================================================
 -- 0. SHIFTS (Matches Employee.shiftId)
 -- =====================================================
@@ -29,7 +29,7 @@ CREATE TABLE shifts (
     CONSTRAINT chk_shifts_grace_nonneg
         CHECK (grace_period_minutes >= 0)
 );
-
+*/
 
 -- =====================================================
 -- 1. EMPLOYEES

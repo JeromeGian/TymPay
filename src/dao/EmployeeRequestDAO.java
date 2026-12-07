@@ -1,4 +1,3 @@
-
 package dao;
 
 import java.sql.Connection;
@@ -6,6 +5,7 @@ import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Time;
 import java.sql.Timestamp;
 import java.sql.Types;
@@ -15,263 +15,252 @@ import java.util.List;
 import db.DBConnection;
 import model.EmployeeRequest;
 
+/**
+ * DAO for Overtime and Time Correction requests.
+ * Leave applications are handled by LeaveRequestDAO.
+ */
 public class EmployeeRequestDAO {
 
-    public List<String> getLeaveTypes() throws SQLException {
-        List<String> leaveTypes = new ArrayList<>();
+    public boolean submitRequest(EmployeeRequest request) throws SQLException {
+        validateRequest(request);
 
-        String sql = """
-            SELECT leave_name
-            FROM leave_types
-            ORDER BY leave_name
-        """;
+        String sql = "INSERT INTO employee_requests ("
+                + "employee_id, request_type, request_date, overtime_hours, "
+                + "corrected_time_in, corrected_time_out, reason, request_status"
+                + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
+             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
 
-            while (rs.next()) {
-                leaveTypes.add(rs.getString("leave_name"));
+            ps.setInt(1, request.getEmployeeId());
+            ps.setString(2, request.getRequestType());
+            ps.setDate(3, Date.valueOf(request.getRequestDate()));
+            ps.setBigDecimal(4, java.math.BigDecimal.valueOf(request.getOvertimeHours()));
+
+            if (request.getCorrectedTimeIn() == null) {
+                ps.setNull(5, Types.TIME);
+            } else {
+                ps.setTime(5, Time.valueOf(request.getCorrectedTimeIn()));
             }
-        }
 
-        return leaveTypes;
-    }
+            if (request.getCorrectedTimeOut() == null) {
+                ps.setNull(6, Types.TIME);
+            } else {
+                ps.setTime(6, Time.valueOf(request.getCorrectedTimeOut()));
+            }
 
-    public boolean saveRequest(EmployeeRequest request) throws SQLException {
+            ps.setString(7, request.getReason().trim());
+            ps.setString(8, EmployeeRequest.STATUS_PENDING);
 
-        String sql = """
-            INSERT INTO employee_requests
-            (
-                employee_id,
-                request_type,
-                leave_type_id,
-                request_date,
-                start_date,
-                end_date,
-                overtime_hours,
-                corrected_time_in,
-                corrected_time_out,
-                reason,
-                request_status
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending')
-        """;
+            if (ps.executeUpdate() != 1) {
+                return false;
+            }
 
-        try (Connection conn = DBConnection.getConnection()) {
-
-            Integer leaveTypeId = null;
-
-            if (EmployeeRequest.TYPE_LEAVE.equals(request.getRequestType())) {
-
-                String leaveSql = """
-                    SELECT leave_type_id
-                    FROM leave_types
-                    WHERE leave_name = ?
-                    LIMIT 1
-                """;
-
-                try (PreparedStatement leavePs = conn.prepareStatement(leaveSql)) {
-                    leavePs.setString(1, request.getLeaveType());
-
-                    try (ResultSet rs = leavePs.executeQuery()) {
-                        if (!rs.next()) {
-                            throw new SQLException(
-                                "Selected leave category was not found in leave_types."
-                            );
-                        }
-
-                        leaveTypeId = rs.getInt("leave_type_id");
-                    }
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (keys.next()) {
+                    request.setRequestId(keys.getInt(1));
                 }
             }
 
-            try (PreparedStatement ps = conn.prepareStatement(sql)) {
-
-                ps.setInt(1, request.getEmployeeId());
-
-                ps.setString(2, toDatabaseRequestType(request.getRequestType()));
-
-                if (leaveTypeId == null) {
-                    ps.setNull(3, Types.INTEGER);
-                } else {
-                    ps.setInt(3, leaveTypeId);
-                }
-
-                if (request.getRequestDate() == null) {
-                    ps.setNull(4, Types.DATE);
-                } else {
-                    ps.setDate(4, Date.valueOf(request.getRequestDate()));
-                }
-
-                if (request.getStartDate() == null) {
-                    ps.setNull(5, Types.DATE);
-                } else {
-                    ps.setDate(5, Date.valueOf(request.getStartDate()));
-                }
-
-                if (request.getEndDate() == null) {
-                    ps.setNull(6, Types.DATE);
-                } else {
-                    ps.setDate(6, Date.valueOf(request.getEndDate()));
-                }
-
-                ps.setDouble(7, request.getOvertimeHours());
-
-                if (request.getCorrectedTimeIn() == null) {
-                    ps.setNull(8, Types.TIME);
-                } else {
-                    ps.setTime(8, Time.valueOf(request.getCorrectedTimeIn()));
-                }
-
-                if (request.getCorrectedTimeOut() == null) {
-                    ps.setNull(9, Types.TIME);
-                } else {
-                    ps.setTime(9, Time.valueOf(request.getCorrectedTimeOut()));
-                }
-
-                ps.setString(10, request.getReason());
-
-                return ps.executeUpdate() > 0;
-            }
+            request.setRequestStatus(EmployeeRequest.STATUS_PENDING);
+            return request.getRequestId() > 0;
         }
     }
 
-    public List<EmployeeRequest> getRequestsByEmployeeId(int employeeId)
-            throws SQLException {
-
-        List<EmployeeRequest> requests = new ArrayList<>();
-
-        String sql = """
-            SELECT
-                er.request_id,
-                er.employee_id,
-                er.request_type,
-                er.request_date,
-                er.start_date,
-                er.end_date,
-                er.overtime_hours,
-                er.corrected_time_in,
-                er.corrected_time_out,
-                er.reason,
-                er.request_status,
-                er.manager_remarks,
-                er.created_at,
-                lt.leave_name
-            FROM employee_requests er
-            LEFT JOIN leave_types lt
-                ON er.leave_type_id = lt.leave_type_id
-            WHERE er.employee_id = ?
-            ORDER BY er.created_at DESC, er.request_id DESC
-        """;
+    public EmployeeRequest findById(int requestId) throws SQLException {
+        String sql = "SELECT * FROM employee_requests WHERE request_id = ?";
 
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-
-            ps.setInt(1, employeeId);
-
+            ps.setInt(1, requestId);
             try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? mapRequest(rs) : null;
+            }
+        }
+    }
 
+    public List<EmployeeRequest> getByEmployeeId(int employeeId) throws SQLException {
+        String sql = "SELECT * FROM employee_requests "
+                + "WHERE employee_id = ? AND request_type IN (?, ?) "
+                + "ORDER BY created_at DESC, request_id DESC";
+        List<EmployeeRequest> requests = new ArrayList<>();
+
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, employeeId);
+            ps.setString(2, EmployeeRequest.TYPE_OVERTIME);
+            ps.setString(3, EmployeeRequest.TYPE_TIME_CORRECTION);
+            try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-
-                    EmployeeRequest request = new EmployeeRequest();
-
-                    request.setRequestId(rs.getInt("request_id"));
-                    request.setEmployeeId(rs.getInt("employee_id"));
-
-                    request.setRequestType(
-                        fromDatabaseRequestType(rs.getString("request_type"))
-                    );
-
-                    request.setLeaveType(rs.getString("leave_name"));
-                    request.setReason(rs.getString("reason"));
-
-                    request.setRequestStatus(
-                        fromDatabaseStatus(rs.getString("request_status"))
-                    );
-
-                    request.setAdminRemarks(rs.getString("manager_remarks"));
-
-                    Date requestDate = rs.getDate("request_date");
-                    if (requestDate != null) {
-                        request.setRequestDate(requestDate.toLocalDate());
-                    }
-
-                    Date startDate = rs.getDate("start_date");
-                    if (startDate != null) {
-                        request.setStartDate(startDate.toLocalDate());
-                    }
-
-                    Date endDate = rs.getDate("end_date");
-                    if (endDate != null) {
-                        request.setEndDate(endDate.toLocalDate());
-                    }
-
-                    request.setOvertimeHours(rs.getDouble("overtime_hours"));
-
-                    Time correctedIn = rs.getTime("corrected_time_in");
-                    if (correctedIn != null) {
-                        request.setCorrectedTimeIn(correctedIn.toLocalTime());
-                    }
-
-                    Time correctedOut = rs.getTime("corrected_time_out");
-                    if (correctedOut != null) {
-                        request.setCorrectedTimeOut(correctedOut.toLocalTime());
-                    }
-
-                    Timestamp createdAt = rs.getTimestamp("created_at");
-                    if (createdAt != null) {
-                        request.setDateSubmitted(createdAt.toLocalDateTime());
-                    }
-
-                    requests.add(request);
+                    requests.add(mapRequest(rs));
                 }
             }
         }
-
         return requests;
     }
 
-    private String toDatabaseRequestType(String type) throws SQLException {
+    public List<EmployeeRequest> getAllRequests() throws SQLException {
+        String sql = "SELECT * FROM employee_requests "
+                + "WHERE request_type IN (?, ?) "
+                + "ORDER BY created_at DESC, request_id DESC";
+        List<EmployeeRequest> requests = new ArrayList<>();
 
-        if (EmployeeRequest.TYPE_LEAVE.equals(type)) {
-            return "Leave";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, EmployeeRequest.TYPE_OVERTIME);
+            ps.setString(2, EmployeeRequest.TYPE_TIME_CORRECTION);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    requests.add(mapRequest(rs));
+                }
+            }
         }
-
-        if (EmployeeRequest.TYPE_OVERTIME.equals(type)) {
-            return "Overtime";
-        }
-
-        if (EmployeeRequest.TYPE_TIME_CORRECTION.equals(type)) {
-            return "Time Correction";
-        }
-
-        throw new SQLException("Invalid request type: " + type);
+        return requests;
     }
 
-    private String fromDatabaseRequestType(String type) {
+    public List<EmployeeRequest> getPendingRequests() throws SQLException {
+        String sql = "SELECT * FROM employee_requests "
+                + "WHERE request_status = ? AND request_type IN (?, ?) "
+                + "ORDER BY created_at ASC, request_id ASC";
+        List<EmployeeRequest> requests = new ArrayList<>();
 
-        if ("Leave".equalsIgnoreCase(type)) {
-            return EmployeeRequest.TYPE_LEAVE;
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, EmployeeRequest.STATUS_PENDING);
+            ps.setString(2, EmployeeRequest.TYPE_OVERTIME);
+            ps.setString(3, EmployeeRequest.TYPE_TIME_CORRECTION);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    requests.add(mapRequest(rs));
+                }
+            }
         }
-
-        if ("Overtime".equalsIgnoreCase(type)) {
-            return EmployeeRequest.TYPE_OVERTIME;
-        }
-
-        return EmployeeRequest.TYPE_TIME_CORRECTION;
+        return requests;
     }
 
-    private String fromDatabaseStatus(String status) {
+    /** Manager action. reviewerUserId is system_users.user_id, not employee_id. */
+    public boolean approveRequest(int requestId, int reviewerUserId, String managerRemarks)
+            throws SQLException {
+        return updateRequestStatus(requestId, reviewerUserId,
+                EmployeeRequest.STATUS_APPROVED, managerRemarks);
+    }
 
-        if ("Approved".equalsIgnoreCase(status)) {
-            return EmployeeRequest.STATUS_APPROVED;
+    /** Manager action. reviewerUserId is system_users.user_id, not employee_id. */
+    public boolean rejectRequest(int requestId, int reviewerUserId, String managerRemarks)
+            throws SQLException {
+        return updateRequestStatus(requestId, reviewerUserId,
+                EmployeeRequest.STATUS_REJECTED, managerRemarks);
+    }
+
+    private boolean updateRequestStatus(int requestId, int reviewerUserId,
+                                        String status, String managerRemarks)
+            throws SQLException {
+        if (requestId <= 0 || reviewerUserId <= 0) {
+            return false;
         }
 
-        if ("Rejected".equalsIgnoreCase(status)) {
-            return EmployeeRequest.STATUS_REJECTED;
+        String sql = "UPDATE employee_requests SET "
+                + "request_status = ?, reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP, "
+                + "manager_remarks = ? "
+                + "WHERE request_id = ? AND request_status = ? "
+                + "AND request_type IN (?, ?) "
+                + "AND EXISTS (SELECT 1 FROM system_users su "
+                + "WHERE su.user_id = ? AND su.user_role = 'Manager' "
+                + "AND su.account_status = 'Active')";
+
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, status);
+            ps.setInt(2, reviewerUserId);
+            ps.setString(3, managerRemarks == null ? null : managerRemarks.trim());
+            ps.setInt(4, requestId);
+            ps.setString(5, EmployeeRequest.STATUS_PENDING);
+            ps.setString(6, EmployeeRequest.TYPE_OVERTIME);
+            ps.setString(7, EmployeeRequest.TYPE_TIME_CORRECTION);
+            ps.setInt(8, reviewerUserId);
+            return ps.executeUpdate() == 1;
+        }
+    }
+
+    private void validateRequest(EmployeeRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Request cannot be null.");
+        }
+        if (request.getEmployeeId() <= 0) {
+            throw new IllegalArgumentException("A valid employee ID is required.");
+        }
+        if (request.getReason() == null || request.getReason().trim().isEmpty()) {
+            throw new IllegalArgumentException("A reason is required.");
+        }
+        if (request.getRequestDate() == null) {
+            throw new IllegalArgumentException("A request date is required.");
         }
 
-        return EmployeeRequest.STATUS_PENDING;
+        if (EmployeeRequest.TYPE_OVERTIME.equals(request.getRequestType())) {
+            if (!Double.isFinite(request.getOvertimeHours())
+                    || request.getOvertimeHours() <= 0
+                    || request.getOvertimeHours() > 24) {
+                throw new IllegalArgumentException("Overtime hours must be greater than 0 and no more than 24.");
+            }
+            if (request.getCorrectedTimeIn() != null || request.getCorrectedTimeOut() != null) {
+                throw new IllegalArgumentException("Overtime requests cannot contain corrected attendance times.");
+            }
+        } else if (EmployeeRequest.TYPE_TIME_CORRECTION.equals(request.getRequestType())) {
+            if (request.getCorrectedTimeIn() == null && request.getCorrectedTimeOut() == null) {
+                throw new IllegalArgumentException("At least one corrected time is required.");
+            }
+            if (request.getCorrectedTimeIn() != null
+                    && request.getCorrectedTimeOut() != null
+                    && request.getCorrectedTimeOut().isBefore(request.getCorrectedTimeIn())) {
+                throw new IllegalArgumentException("Corrected time-out cannot be earlier than corrected time-in.");
+            }
+            request.setOvertimeHours(0.0);
+        } else {
+            throw new IllegalArgumentException("EmployeeRequestDAO only accepts Overtime or Time Correction.");
+        }
+    }
+
+    private EmployeeRequest mapRequest(ResultSet rs) throws SQLException {
+        EmployeeRequest request = new EmployeeRequest();
+        request.setRequestId(rs.getInt("request_id"));
+        request.setEmployeeId(rs.getInt("employee_id"));
+        request.setRequestType(rs.getString("request_type"));
+
+        Date requestDate = rs.getDate("request_date");
+        if (requestDate != null) {
+            request.setRequestDate(requestDate.toLocalDate());
+        }
+
+        java.math.BigDecimal hours = rs.getBigDecimal("overtime_hours");
+        request.setOvertimeHours(hours == null ? 0.0 : hours.doubleValue());
+
+        Time timeIn = rs.getTime("corrected_time_in");
+        if (timeIn != null) {
+            request.setCorrectedTimeIn(timeIn.toLocalTime());
+        }
+
+        Time timeOut = rs.getTime("corrected_time_out");
+        if (timeOut != null) {
+            request.setCorrectedTimeOut(timeOut.toLocalTime());
+        }
+
+        request.setReason(rs.getString("reason"));
+        request.setRequestStatus(rs.getString("request_status"));
+
+        int reviewedBy = rs.getInt("reviewed_by");
+        request.setReviewedById(rs.wasNull() ? null : reviewedBy);
+
+        Timestamp reviewedAt = rs.getTimestamp("reviewed_at");
+        if (reviewedAt != null) {
+            request.setReviewedAt(reviewedAt.toLocalDateTime());
+        }
+
+        request.setManagerRemarks(rs.getString("manager_remarks"));
+
+        Timestamp createdAt = rs.getTimestamp("created_at");
+        if (createdAt != null) {
+            request.setCreatedAt(createdAt.toLocalDateTime());
+        }
+        return request;
     }
 }

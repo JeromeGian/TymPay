@@ -1,4 +1,3 @@
-
 package model;
 
 import java.math.BigDecimal;
@@ -9,7 +8,7 @@ public class Employee {
     private int employeeId;
     private String employeeCode;
 
-    // Personal Information
+    //------------------ Personal Info ------------------
     private String firstName;
     private String middleName;
     private String lastName;
@@ -17,17 +16,18 @@ public class Employee {
     private String contactNumber;
     private String homeAddress;
 
-    // Employment Information
+    //------------------ Employment Info ------------------
     private LocalDate dateHired;
     private String position;
     private String department;
     private String employmentStatus;
     private String employeeStatus;
     private BigDecimal basicSalary;
+    private Integer shiftId;
 
-    public Employee() {
-    }
+    public Employee() {}
 
+    //------------------ Employee ID ------------------
     public int getEmployeeId() {
         return employeeId;
     }
@@ -36,6 +36,7 @@ public class Employee {
         this.employeeId = employeeId;
     }
 
+    //------------------ Employee Code ------------------
     public String getEmployeeCode() {
         return employeeCode;
     }
@@ -44,6 +45,7 @@ public class Employee {
         this.employeeCode = employeeCode;
     }
 
+    //------------------ Personal Info ------------------
     public String getFirstName() {
         return firstName;
     }
@@ -92,6 +94,7 @@ public class Employee {
         this.homeAddress = homeAddress;
     }
 
+    //------------------ Employment Info ------------------
     public LocalDate getDateHired() {
         return dateHired;
     }
@@ -139,4 +142,22 @@ public class Employee {
     public void setBasicSalary(BigDecimal basicSalary) {
         this.basicSalary = basicSalary;
     }
+
+    public Integer getShiftId() {
+        return shiftId;
+    }
+
+    public void setShiftId(Integer shiftId) {
+        this.shiftId = shiftId;
+    }
+
+    //------------------ Full Name ------------------
+    public String getFullName() {
+        String middle = (middleName == null || middleName.trim().isEmpty())
+                ? ""
+                : " " + middleName;
+
+        return firstName + middle + " " + lastName;
+    }
 }
+// TODO: Create RegularEmployee and ContractualEmployee subclass

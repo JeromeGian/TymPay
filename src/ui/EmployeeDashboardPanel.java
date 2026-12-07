@@ -2,6 +2,7 @@
 package ui;
 
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
@@ -33,6 +34,10 @@ import model.LeaveBalance;
 import model.User;
 import service.AttendanceService;
 
+/**
+ * Employee portal dashboard. Keeps the sidebar visible and uses CardLayout
+ * to switch between Home, Timesheet, Request, and Payslips.
+ */
 public class EmployeeDashboardPanel extends JPanel {
 
     private static final long serialVersionUID = 1L;
@@ -60,8 +65,7 @@ public class EmployeeDashboardPanel extends JPanel {
     private final AttendanceService attendanceService =
             new AttendanceService();
 
-    private final java.awt.CardLayout contentLayout =
-            new java.awt.CardLayout();
+    private final CardLayout contentLayout = new CardLayout();
 
     private final JPanel contentPanel =
             new JPanel(contentLayout);
@@ -122,6 +126,7 @@ public class EmployeeDashboardPanel extends JPanel {
         sidebar.setPreferredSize(
                 new Dimension(SIDEBAR_WIDTH, PANEL_HEIGHT)
         );
+        sidebar.setMinimumSize(new Dimension(SIDEBAR_WIDTH, PANEL_HEIGHT));
 
         JLabel lblCompany = new JLabel("TymPay Company");
         lblCompany.setFont(new Font("SansSerif", Font.BOLD, 17));
