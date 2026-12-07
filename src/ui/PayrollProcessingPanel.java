@@ -10,6 +10,10 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -17,6 +21,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -109,23 +114,23 @@ public class PayrollProcessingPanel extends JPanel {
 
     private void loadSamplePayrolls() {
         payrolls.add(samplePayroll(1, "Tadina, Beatrice", "Accounting Staff",
-                14200.00, 1137.00, 762.50, 383.43, 100.00, 551.19, 617.00));
+                "14200.00", "1137.00", "762.50", "383.43", "100.00", "551.19", "617.00"));
         payrolls.add(samplePayroll(2, "Torres, Krizel", "Sales Associate",
-                13500.00, 0.00, 675.00, 337.50, 100.00, 410.00, 0.00));
+                "13500.00", "0.00", "675.00", "337.50", "100.00", "410.00", "0.00"));
         payrolls.add(samplePayroll(3, "Lambio, Jerome", "IT Support",
-                16800.00, 1260.00, 840.00, 420.00, 100.00, 690.25, 0.00));
+                "16800.00", "1260.00", "840.00", "420.00", "100.00", "690.25", "0.00"));
         payrolls.add(samplePayroll(4, "Festijo, Alissandra", "HR Staff",
-                15000.00, 0.00, 750.00, 375.00, 100.00, 520.80, 250.00));
+                "15000.00", "0.00", "750.00", "375.00", "100.00", "520.80", "250.00"));
         payrolls.add(samplePayroll(5, "Encarnacion, Adrienne", "Accounting Staff",
-                14200.00, 800.00, 710.00, 355.00, 100.00, 480.10, 0.00));
+                "14200.00", "800.00", "710.00", "355.00", "100.00", "480.10", "0.00"));
         payrolls.add(samplePayroll(6, "Alcantara, Kent", "Warehouse Staff",
-                12400.00, 2100.00, 620.00, 310.00, 100.00, 360.40, 400.00));
+                "12400.00", "2100.00", "620.00", "310.00", "100.00", "360.40", "400.00"));
         payrolls.add(samplePayroll(7, "Ong, Jeo", "Sales Associate",
-                12900.00, 0.00, 645.00, 322.50, 100.00, 330.00, 0.00));
+                "12900.00", "0.00", "645.00", "322.50", "100.00", "330.00", "0.00"));
     }
 
-    private Payroll samplePayroll(int id, String name, String position, double basic, double overtime,
-            double sss, double philhealth, double pagibig, double tax, double late) {
+    private Payroll samplePayroll(int id, String name, String position, String basic, String overtime,
+            String sss, String philhealth, String pagibig, String tax, String late) {
         Payroll p = new Payroll();
         p.setPayrollId(id);
         p.setEmployeeId(id);
@@ -133,13 +138,13 @@ public class PayrollProcessingPanel extends JPanel {
         p.setPosition(position);
         p.setPayPeriodStart(periodStart);
         p.setPayPeriodEnd(periodEnd);
-        p.setBasicPay(basic);
-        p.setOvertimePay(overtime);
-        p.setSssContribution(sss);
-        p.setPhilhealthContribution(philhealth);
-        p.setPagibigContribution(pagibig);
-        p.setWithholdingTax(tax);
-        p.setLateAbsenceDeduction(late);
+        p.setBasicPay(new BigDecimal(basic));
+        p.setOvertimePay(new BigDecimal(overtime));
+        p.setSssContribution(new BigDecimal(sss));
+        p.setPhilhealthContribution(new BigDecimal(philhealth));
+        p.setPagibigContribution(new BigDecimal(pagibig));
+        p.setWithholdingTax(new BigDecimal(tax));
+        p.setLateAbsenceDeduction(new BigDecimal(late));
         return p;
     }
 
@@ -432,15 +437,15 @@ public class PayrollProcessingPanel extends JPanel {
     private void refreshPayrollList() {
         payrollListPanel.removeAll();
 
-        double totalGross = 0;
-        double totalDeductions = 0;
-        double totalNet = 0;
+        BigDecimal totalGross = BigDecimal.ZERO;
+        BigDecimal totalDeductions = BigDecimal.ZERO;
+        BigDecimal totalNet = BigDecimal.ZERO;
 
         for (Payroll payroll : payrolls) {
             payrollListPanel.add(createPayrollRow(payroll));
-            totalGross += payroll.getGrossPay();
-            totalDeductions += payroll.getTotalDeductions();
-            totalNet += payroll.getNetPay();
+            totalGross = totalGross.add(safeAmount(payroll.getGrossPay()));
+            totalDeductions = totalDeductions.add(safeAmount(payroll.getTotalDeductions()));
+            totalNet = totalNet.add(safeAmount(payroll.getNetPay()));
         }
 
         // In the final version this can read "Showing 7 of 48 employees" once the list is paged from MySQL.
@@ -546,7 +551,7 @@ public class PayrollProcessingPanel extends JPanel {
         return y + 20;
     }
 
-    private int addAmountRow(String labelText, double amount, int y, boolean indented, boolean bold) {
+    private int addAmountRow(String labelText, BigDecimal amount, int y, boolean indented, boolean bold) {
         int style = bold ? Font.BOLD : Font.PLAIN;
         int labelX = indented ? 28 : 18;
         addLabel(detailPanel, labelText, style, 11, TEXT, labelX, y, 130, 18, SwingConstants.LEFT);
@@ -615,6 +620,9 @@ public class PayrollProcessingPanel extends JPanel {
         for (Payroll payroll : payrolls) {
             payroll.setPayrollStatus(Payroll.STATUS_FINALIZED);
             payroll.setDateProcessed(now);
+            if (user != null) {
+                payroll.setProcessedBy(user.getUserId());
+            }
         }
 
         currentStep = TOTAL_STEPS + 1;
@@ -642,8 +650,14 @@ public class PayrollProcessingPanel extends JPanel {
         return label;
     }
 
-    private String formatMoney(double amount) {
-        return PESO + String.format(Locale.ENGLISH, "%,.2f", amount);
+    private BigDecimal safeAmount(BigDecimal value) {
+        return Objects.requireNonNullElse(value, BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private String formatMoney(BigDecimal amount) {
+        DecimalFormatSymbols symbols = new DecimalFormatSymbols(Locale.ENGLISH);
+        DecimalFormat df = new DecimalFormat("#,##0.00", symbols);
+        return PESO + df.format(safeAmount(amount));
     }
 
     private void showValidationError(String message) {
