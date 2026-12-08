@@ -85,7 +85,6 @@ public class EmployeeRequestPanel extends JPanel {
 
         setBackground(BG);
         setLayout(null);
-        setPreferredSize(new java.awt.Dimension(810, 600));
 
         initRequestPage();
         loadLeaveTypes();

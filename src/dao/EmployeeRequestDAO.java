@@ -263,4 +263,36 @@ public class EmployeeRequestDAO {
         }
         return request;
     }
+    
+    /**
+     * Returns preferredUserId if it belongs to an active Manager in system_users,
+     * otherwise falls back to the first active Manager account.
+     */
+    public int resolveManagerUserId(Integer preferredUserId) throws SQLException {
+        String checkSql = "SELECT user_id FROM system_users "
+                + "WHERE user_id = ? AND user_role = 'Manager' AND account_status = 'Active'";
+        String fallbackSql = "SELECT user_id FROM system_users "
+                + "WHERE user_role = 'Manager' AND account_status = 'Active' "
+                + "ORDER BY user_id ASC LIMIT 1";
+
+        try (Connection conn = DBConnection.getConnection()) {
+            if (preferredUserId != null && preferredUserId > 0) {
+                try (PreparedStatement ps = conn.prepareStatement(checkSql)) {
+                    ps.setInt(1, preferredUserId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            return rs.getInt("user_id");
+                        }
+                    }
+                }
+            }
+            try (PreparedStatement ps = conn.prepareStatement(fallbackSql);
+                 ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt("user_id");
+                }
+            }
+        }
+        return 0;
+    }
 }
