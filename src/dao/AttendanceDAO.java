@@ -6,6 +6,10 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Time;
+import java.sql.Types;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -129,8 +133,146 @@ public class AttendanceDAO {
         }
     }
 
+    // APPLY APPROVED TIME CORRECTION TO ATTENDANCE
+    public boolean applyTimeCorrection(int employeeId, Date date,
+                                       Time correctedTimeIn, Time correctedTimeOut) {
+        Attendance existing = findByEmployeeAndDate(employeeId, date);
+
+        Time effectiveIn = correctedTimeIn != null
+                ? correctedTimeIn
+                : (existing != null ? existing.getTimeIn() : null);
+        Time effectiveOut = correctedTimeOut != null
+                ? correctedTimeOut
+                : (existing != null ? existing.getTimeOut() : null);
+
+        double workingHours = 0.0;
+        if (effectiveIn != null && effectiveOut != null) {
+            long mins = Math.max(0L,
+                    Duration.between(effectiveIn.toLocalTime(), effectiveOut.toLocalTime()).toMinutes());
+            workingHours = Math.round((mins / 60.0) * 100.0) / 100.0;
+        }
+
+        int lateMinutes = 0;
+        String status = SystemConstants.STATUS_PRESENT;
+        if (effectiveIn != null) {
+            LocalTime shiftStart = LocalTime.parse(SystemConstants.SHIFT_START);
+            LocalTime graceCutoff = shiftStart.plusMinutes(SystemConstants.GRACE_PERIOD_MINUTES);
+            LocalTime actualIn = effectiveIn.toLocalTime();
+            if (actualIn.isAfter(graceCutoff)) {
+                status = SystemConstants.STATUS_LATE;
+                lateMinutes = (int) Math.max(0L, Duration.between(shiftStart, actualIn).toMinutes());
+            }
+        }
+
+        if (existing != null) {
+            String sql = "UPDATE attendance SET time_in = ?, time_out = ?, "
+                       + "total_working_hours = ?, total_hours = ? + overtime_hours, "
+                       + "late_minutes = ?, attendance_status = ? "
+                       + "WHERE attendance_id = ?";
+            try (Connection conn = DBConnection.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(sql)) {
+                if (effectiveIn != null) ps.setTime(1, effectiveIn); else ps.setNull(1, Types.TIME);
+                if (effectiveOut != null) ps.setTime(2, effectiveOut); else ps.setNull(2, Types.TIME);
+                ps.setDouble(3, workingHours);
+                ps.setDouble(4, workingHours);
+                ps.setInt(5, lateMinutes);
+                ps.setString(6, status);
+                ps.setInt(7, existing.getAttendanceId());
+                return ps.executeUpdate() > 0;
+            } catch (SQLException e) {
+                e.printStackTrace();
+                return false;
+            }
+        } else {
+            String sql = "INSERT INTO attendance "
+                       + "(employee_id, attendance_date, time_in, time_out, "
+                       + "total_hours, total_working_hours, late_minutes, attendance_status) "
+                       + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+            try (Connection conn = DBConnection.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setInt(1, employeeId);
+                ps.setDate(2, date);
+                if (effectiveIn != null) ps.setTime(3, effectiveIn); else ps.setNull(3, Types.TIME);
+                if (effectiveOut != null) ps.setTime(4, effectiveOut); else ps.setNull(4, Types.TIME);
+                ps.setDouble(5, workingHours);
+                ps.setDouble(6, workingHours);
+                ps.setInt(7, lateMinutes);
+                ps.setString(8, status);
+                return ps.executeUpdate() > 0;
+            } catch (SQLException e) {
+                e.printStackTrace();
+                return false;
+            }
+        }
+    }
+
+    // APPLY APPROVED OVERTIME HOURS TO ATTENDANCE
+    public boolean applyOvertimeApproval(int employeeId, Date date, double overtimeHours) {
+        if (!Double.isFinite(overtimeHours) || overtimeHours < 0) {
+            return false;
+        }
+
+        Attendance existing = findByEmployeeAndDate(employeeId, date);
+        if (existing != null) {
+            String sql = "UPDATE attendance SET overtime_hours = ?, "
+                       + "total_hours = total_working_hours + ? "
+                       + "WHERE attendance_id = ?";
+            try (Connection conn = DBConnection.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setDouble(1, overtimeHours);
+                ps.setDouble(2, overtimeHours);
+                ps.setInt(3, existing.getAttendanceId());
+                return ps.executeUpdate() > 0;
+            } catch (SQLException e) {
+                e.printStackTrace();
+                return false;
+            }
+        } else {
+            String sql = "INSERT INTO attendance "
+                       + "(employee_id, attendance_date, overtime_hours, total_hours, attendance_status) "
+                       + "VALUES (?, ?, ?, ?, ?)";
+            try (Connection conn = DBConnection.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setInt(1, employeeId);
+                ps.setDate(2, date);
+                ps.setDouble(3, overtimeHours);
+                ps.setDouble(4, overtimeHours);
+                ps.setString(5, SystemConstants.STATUS_PRESENT);
+                return ps.executeUpdate() > 0;
+            } catch (SQLException e) {
+                e.printStackTrace();
+                return false;
+            }
+        }
+    }
+
+    // MARK APPROVED LEAVE DATES IN ATTENDANCE
+    public boolean applyApprovedLeaveDates(int employeeId, LocalDate startDate, LocalDate endDate) {
+        if (startDate == null || endDate == null || endDate.isBefore(startDate)) {
+            return false;
+        }
+        String sql = "INSERT IGNORE INTO attendance "
+                   + "(employee_id, attendance_date, attendance_status) "
+                   + "VALUES (?, ?, ?)";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            LocalDate cursor = startDate;
+            while (!cursor.isAfter(endDate)) {
+                ps.setInt(1, employeeId);
+                ps.setDate(2, Date.valueOf(cursor));
+                ps.setString(3, SystemConstants.STATUS_ON_LEAVE);
+                ps.addBatch();
+                cursor = cursor.plusDays(1);
+            }
+            ps.executeBatch();
+            return true;
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
     // GET WEEKLY SUMMARY: DAYS PRESENT AND TOTAL LATE MINUTES
-    // Uses the fixed shift start time in SystemConstants, not a shifts table.
     public int[] getWeeklySummary(
             int employeeId,
             Date weekStart,
@@ -172,8 +314,7 @@ public class AttendanceDAO {
         return summary;
     }
 
-    // MANAGER VIEW: GET ALL ACTIVE EMPLOYEES AND THEIR ATTENDANCE FOR A DATE.
-    // Employees who have not timed in yet are still included with null time values.
+    // MANAGER VIEW: GET ALL ACTIVE EMPLOYEES AND THEIR ATTENDANCE FOR A DATE
     public List<Attendance> findAllByDate(Date date) {
         List<Attendance> records = new ArrayList<>();
 
@@ -195,7 +336,6 @@ public class AttendanceDAO {
                 while (rs.next()) {
                     Attendance attendance = new Attendance();
 
-                    // For employees without an attendance row, attendance_id will be 0.
                     attendance.setAttendanceId(rs.getInt("attendance_id"));
                     attendance.setEmployeeId(rs.getInt("employee_id"));
                     attendance.setAttendanceDate(date);
@@ -203,8 +343,15 @@ public class AttendanceDAO {
                     attendance.setTimeOut(rs.getTime("time_out"));
                     attendance.setTotalWorkingHours(
                             rs.getDouble("total_working_hours"));
-                    attendance.setAttendanceStatus(
-                            rs.getString("attendance_status"));
+
+                    String status = rs.getString("attendance_status");
+                    double otHours = rs.getDouble("overtime_hours");
+                    if (otHours > 0
+                            && (SystemConstants.STATUS_PRESENT.equals(status)
+                                || SystemConstants.STATUS_LATE.equals(status))) {
+                        status = "Overtime";
+                    }
+                    attendance.setAttendanceStatus(status);
                     attendance.setEmployeeName(
                             rs.getString("employee_name"));
 
@@ -251,7 +398,6 @@ public class AttendanceDAO {
         return counts;
     }
 
-    // MAP A DATABASE ROW TO THE ATTENDANCE MODEL
     private Attendance mapAttendance(ResultSet rs) throws SQLException {
         Attendance attendance = new Attendance();
 
