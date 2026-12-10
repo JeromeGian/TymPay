@@ -1,32 +1,103 @@
-
 package model;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Objects;
 
+/**
+ * Represents one employee's payroll record for one pay period.
+ * Gross pay, total deductions, and net pay are computed dynamically from the
+ * underlying BigDecimal amounts so they stay in sync.
+ */
 public class Payroll {
+
+    public static final String STATUS_DRAFT = "DRAFT";
+    public static final String STATUS_FINALIZED = "FINALIZED";
 
     private int payrollId;
     private int employeeId;
-    private LocalDate cutoffStart;
-    private LocalDate cutoffEnd;
 
-    private BigDecimal basicSalary;
+    // Display information
+    private String employeeName;
+    private String position;
+
+    // Pay period covered by this record
+    private LocalDate payPeriodStart;
+    private LocalDate payPeriodEnd;
+
+    // Earnings
+    private BigDecimal basicPay;
     private BigDecimal overtimePay;
-    private BigDecimal grossSalary;
-    private BigDecimal totalDeductions;
-    private BigDecimal netSalary;
 
+    // Deductions
+    private BigDecimal sssContribution;
+    private BigDecimal philhealthContribution;
+    private BigDecimal pagibigContribution;
+    private BigDecimal withholdingTax;
+    private BigDecimal lateAbsenceDeduction;
+
+    // Processing / audit information
     private String payrollStatus;
+    private LocalDateTime dateProcessed;
     private int processedBy;
 
+    // Contribution names
+    public static final String DEDUCTION_SSS = "SSS";
+    public static final String DEDUCTION_PHILHEALTH = "PhilHealth";
+    public static final String DEDUCTION_PAGIBIG = "Pag-IBIG";
+    public static final String DEDUCTION_WITHHOLDING_TAX = "Withholding Tax";
+    public static final String DEDUCTION_LATE_ABSENCE = "Late and Absences";
+
+    private final java.util.List<PayrollDeduction> deductions = new java.util.ArrayList<>();
+
+    public java.util.List<PayrollDeduction> getDeductions() {
+        return deductions;
+    }
+
+    public void setDeductions(java.util.List<PayrollDeduction> items) {
+        this.deductions.clear();
+        if (items != null) {
+            this.deductions.addAll(items);
+        }
+    }
+
+    /** Builds itemized deduction entries from the structured deduction fields. */
+    public java.util.List<PayrollDeduction> toDeductionRows() {
+        java.util.List<PayrollDeduction> rows = new java.util.ArrayList<>();
+        addIfPositive(rows, DEDUCTION_SSS, sssContribution, "SSS contribution");
+        addIfPositive(rows, DEDUCTION_PHILHEALTH, philhealthContribution, "PhilHealth contribution");
+        addIfPositive(rows, DEDUCTION_PAGIBIG, pagibigContribution, "Pag-IBIG contribution");
+        addIfPositive(rows, DEDUCTION_WITHHOLDING_TAX, withholdingTax, "Withholding tax");
+        addIfPositive(rows, DEDUCTION_LATE_ABSENCE, lateAbsenceDeduction, "Late and absence deduction");
+        return rows;
+    }
+
+    private void addIfPositive(java.util.List<PayrollDeduction> rows, String name,
+            BigDecimal amount, String desc) {
+        BigDecimal scaled = scaleMoney(amount);
+        if (scaled.compareTo(BigDecimal.ZERO) > 0) {
+            PayrollDeduction row = new PayrollDeduction(name, scaled, desc);
+            row.setPayrollId(this.payrollId);
+            rows.add(row);
+        }
+    }
+    
     public Payroll() {
-        this.basicSalary = BigDecimal.ZERO;
-        this.overtimePay = BigDecimal.ZERO;
-        this.grossSalary = BigDecimal.ZERO;
-        this.totalDeductions = BigDecimal.ZERO;
-        this.netSalary = BigDecimal.ZERO;
-        this.payrollStatus = "Draft";
+        this.basicPay = scaleMoney(BigDecimal.ZERO);
+        this.overtimePay = scaleMoney(BigDecimal.ZERO);
+        this.sssContribution = scaleMoney(BigDecimal.ZERO);
+        this.philhealthContribution = scaleMoney(BigDecimal.ZERO);
+        this.pagibigContribution = scaleMoney(BigDecimal.ZERO);
+        this.withholdingTax = scaleMoney(BigDecimal.ZERO);
+        this.lateAbsenceDeduction = scaleMoney(BigDecimal.ZERO);
+        this.payrollStatus = STATUS_DRAFT;
+    }
+
+    private static BigDecimal scaleMoney(BigDecimal value) {
+        BigDecimal safe = Objects.requireNonNullElse(value, BigDecimal.ZERO);
+        return safe.setScale(2, RoundingMode.HALF_UP);
     }
 
     public int getPayrollId() {
@@ -45,28 +116,44 @@ public class Payroll {
         this.employeeId = employeeId;
     }
 
-    public LocalDate getCutoffStart() {
-        return cutoffStart;
+    public String getEmployeeName() {
+        return employeeName;
     }
 
-    public void setCutoffStart(LocalDate cutoffStart) {
-        this.cutoffStart = cutoffStart;
+    public void setEmployeeName(String employeeName) {
+        this.employeeName = employeeName;
     }
 
-    public LocalDate getCutoffEnd() {
-        return cutoffEnd;
+    public String getPosition() {
+        return position;
     }
 
-    public void setCutoffEnd(LocalDate cutoffEnd) {
-        this.cutoffEnd = cutoffEnd;
+    public void setPosition(String position) {
+        this.position = position;
     }
 
-    public BigDecimal getBasicSalary() {
-        return basicSalary;
+    public LocalDate getPayPeriodStart() {
+        return payPeriodStart;
     }
 
-    public void setBasicSalary(BigDecimal basicSalary) {
-        this.basicSalary = basicSalary;
+    public void setPayPeriodStart(LocalDate payPeriodStart) {
+        this.payPeriodStart = payPeriodStart;
+    }
+
+    public LocalDate getPayPeriodEnd() {
+        return payPeriodEnd;
+    }
+
+    public void setPayPeriodEnd(LocalDate payPeriodEnd) {
+        this.payPeriodEnd = payPeriodEnd;
+    }
+
+    public BigDecimal getBasicPay() {
+        return basicPay;
+    }
+
+    public void setBasicPay(BigDecimal basicPay) {
+        this.basicPay = scaleMoney(basicPay);
     }
 
     public BigDecimal getOvertimePay() {
@@ -74,31 +161,47 @@ public class Payroll {
     }
 
     public void setOvertimePay(BigDecimal overtimePay) {
-        this.overtimePay = overtimePay;
+        this.overtimePay = scaleMoney(overtimePay);
     }
 
-    public BigDecimal getGrossSalary() {
-        return grossSalary;
+    public BigDecimal getSssContribution() {
+        return sssContribution;
     }
 
-    public void setGrossSalary(BigDecimal grossSalary) {
-        this.grossSalary = grossSalary;
+    public void setSssContribution(BigDecimal sssContribution) {
+        this.sssContribution = scaleMoney(sssContribution);
     }
 
-    public BigDecimal getTotalDeductions() {
-        return totalDeductions;
+    public BigDecimal getPhilhealthContribution() {
+        return philhealthContribution;
     }
 
-    public void setTotalDeductions(BigDecimal totalDeductions) {
-        this.totalDeductions = totalDeductions;
+    public void setPhilhealthContribution(BigDecimal philhealthContribution) {
+        this.philhealthContribution = scaleMoney(philhealthContribution);
     }
 
-    public BigDecimal getNetSalary() {
-        return netSalary;
+    public BigDecimal getPagibigContribution() {
+        return pagibigContribution;
     }
 
-    public void setNetSalary(BigDecimal netSalary) {
-        this.netSalary = netSalary;
+    public void setPagibigContribution(BigDecimal pagibigContribution) {
+        this.pagibigContribution = scaleMoney(pagibigContribution);
+    }
+
+    public BigDecimal getWithholdingTax() {
+        return withholdingTax;
+    }
+
+    public void setWithholdingTax(BigDecimal withholdingTax) {
+        this.withholdingTax = scaleMoney(withholdingTax);
+    }
+
+    public BigDecimal getLateAbsenceDeduction() {
+        return lateAbsenceDeduction;
+    }
+
+    public void setLateAbsenceDeduction(BigDecimal lateAbsenceDeduction) {
+        this.lateAbsenceDeduction = scaleMoney(lateAbsenceDeduction);
     }
 
     public String getPayrollStatus() {
@@ -109,11 +212,39 @@ public class Payroll {
         this.payrollStatus = payrollStatus;
     }
 
+    public LocalDateTime getDateProcessed() {
+        return dateProcessed;
+    }
+
+    public void setDateProcessed(LocalDateTime dateProcessed) {
+        this.dateProcessed = dateProcessed;
+    }
+
     public int getProcessedBy() {
         return processedBy;
     }
 
     public void setProcessedBy(int processedBy) {
         this.processedBy = processedBy;
+    }
+
+    /** Basic pay plus overtime pay. */
+    public BigDecimal getGrossPay() {
+        return scaleMoney(scaleMoney(basicPay).add(scaleMoney(overtimePay)));
+    }
+
+    /** SSS + PhilHealth + Pag-IBIG + withholding tax + late/absence deduction. */
+    public BigDecimal getTotalDeductions() {
+        BigDecimal sum = scaleMoney(sssContribution)
+                .add(scaleMoney(philhealthContribution))
+                .add(scaleMoney(pagibigContribution))
+                .add(scaleMoney(withholdingTax))
+                .add(scaleMoney(lateAbsenceDeduction));
+        return scaleMoney(sum);
+    }
+
+    /** Gross pay minus total deductions. */
+    public BigDecimal getNetPay() {
+        return scaleMoney(getGrossPay().subtract(getTotalDeductions()));
     }
 }
