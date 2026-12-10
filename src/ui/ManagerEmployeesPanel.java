@@ -646,8 +646,12 @@ public class ManagerEmployeesPanel extends JPanel {
 
         RoundedPanel card = createBorderedCard(18, Color.WHITE, ManagerDashboardPanel.NAVY_DARK);
         card.setLayout(new GridBagLayout());
-        card.setBorder(BorderFactory.createEmptyBorder(20, 24, 20, 24));
-        card.setPreferredSize(new Dimension(560, 490));
+        card.setBorder(BorderFactory.createEmptyBorder(20, 24, 22, 24));
+        card.setPreferredSize(new Dimension(560, 525));
+        
+        Dimension cardSize = new Dimension(560, 525);
+        card.setPreferredSize(cardSize);
+        card.setMinimumSize(cardSize);
 
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.fill = GridBagConstraints.HORIZONTAL;
@@ -727,45 +731,55 @@ public class ManagerEmployeesPanel extends JPanel {
         });
         cmbAddEmploymentType.setFont(new Font("SansSerif", Font.PLAIN, 12));
         cmbAddEmploymentType.setBackground(Color.WHITE);
+        cmbAddEmploymentType.setPreferredSize(new Dimension(210, 32));
         card.add(labeledField("Employment type", cmbAddEmploymentType), gbc);
 
         // Footer Buttons
         gbc.gridy = 8;
         gbc.gridx = 0;
         gbc.gridwidth = 2;
-        gbc.insets = new Insets(16, 6, 0, 6);
+        gbc.insets = new Insets(18, 6, 4, 6);
 
-        JPanel btnRow = new JPanel(new BorderLayout());
+        JPanel btnRow = new JPanel();
+        btnRow.setLayout(new BoxLayout(btnRow, BoxLayout.X_AXIS));
         btnRow.setOpaque(false);
 
+        Dimension backSize = new Dimension(92, 36);
         ManagerDashboardPanel.RoundedButton btnBack =
                 new ManagerDashboardPanel.RoundedButton("Back", ManagerDashboardPanel.NAVY_DARK, Color.WHITE, 14);
         btnBack.setFont(new Font("SansSerif", Font.BOLD, 12));
-        btnBack.setMargin(new Insets(0, 14, 0, 14));
-        btnBack.setPreferredSize(new Dimension(86, 34));
+        btnBack.setPreferredSize(backSize);
+        btnBack.setMinimumSize(backSize);
+        btnBack.setMaximumSize(backSize);
         btnBack.addActionListener(e -> subLayout.show(subHost, CARD_LIST));
-        btnRow.add(btnBack, BorderLayout.WEST);
+        btnRow.add(btnBack);
+
+        btnRow.add(Box.createHorizontalGlue());
 
         JPanel rightBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         rightBtns.setOpaque(false);
 
+        Dimension resetSize = new Dimension(92, 36);
         ManagerDashboardPanel.RoundedButton btnReset =
                 new ManagerDashboardPanel.RoundedButton("Reset", ManagerDashboardPanel.RED, Color.WHITE, 14);
         btnReset.setFont(new Font("SansSerif", Font.BOLD, 12));
-        btnReset.setMargin(new Insets(0, 14, 0, 14));
-        btnReset.setPreferredSize(new Dimension(86, 34));
+        btnReset.setPreferredSize(resetSize);
+        btnReset.setMinimumSize(resetSize);
+        btnReset.setMaximumSize(resetSize);
         btnReset.addActionListener(e -> resetAddEmployeeForm());
         rightBtns.add(btnReset);
 
+        Dimension saveSize = new Dimension(145, 36);
         ManagerDashboardPanel.RoundedButton btnSave =
                 new ManagerDashboardPanel.RoundedButton("Save employee", ManagerDashboardPanel.GREEN_BTN, Color.WHITE, 14);
         btnSave.setFont(new Font("SansSerif", Font.BOLD, 12));
-        btnSave.setMargin(new Insets(0, 14, 0, 14));
-        btnSave.setPreferredSize(new Dimension(132, 34));
+        btnSave.setPreferredSize(saveSize);
+        btnSave.setMinimumSize(saveSize);
+        btnSave.setMaximumSize(saveSize);
         btnSave.addActionListener(e -> handleSaveNewEmployee());
         rightBtns.add(btnSave);
 
-        btnRow.add(rightBtns, BorderLayout.EAST);
+        btnRow.add(rightBtns);
         card.add(btnRow, gbc);
 
         JPanel centerWrap = new JPanel(new GridBagLayout());
@@ -898,8 +912,12 @@ public class ManagerEmployeesPanel extends JPanel {
 
         RoundedPanel card = createBorderedCard(18, Color.WHITE, ManagerDashboardPanel.NAVY_DARK);
         card.setLayout(new GridBagLayout());
-        card.setBorder(BorderFactory.createEmptyBorder(20, 24, 20, 24));
-        card.setPreferredSize(new Dimension(560, 490));
+        card.setBorder(BorderFactory.createEmptyBorder(20, 24, 22, 24));
+        card.setPreferredSize(new Dimension(560, 525));
+        
+        Dimension cardSize = new Dimension(560, 525);
+        card.setPreferredSize(cardSize);
+        card.setMinimumSize(cardSize);
 
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.fill = GridBagConstraints.HORIZONTAL;
@@ -978,45 +996,55 @@ public class ManagerEmployeesPanel extends JPanel {
         });
         cmbEditEmploymentType.setFont(new Font("SansSerif", Font.PLAIN, 12));
         cmbEditEmploymentType.setBackground(Color.WHITE);
+        cmbEditEmploymentType.setPreferredSize(new Dimension(210, 32));
         card.add(labeledField("Employment type", cmbEditEmploymentType), gbc);
 
-        // Footer Buttons
+     // Footer Buttons
         gbc.gridy = 8;
         gbc.gridx = 0;
         gbc.gridwidth = 2;
-        gbc.insets = new Insets(16, 6, 0, 6);
+        gbc.insets = new Insets(18, 6, 4, 6);
 
-        JPanel btnRow = new JPanel(new BorderLayout());
+        JPanel btnRow = new JPanel();
+        btnRow.setLayout(new BoxLayout(btnRow, BoxLayout.X_AXIS));
         btnRow.setOpaque(false);
 
+        Dimension backSize = new Dimension(92, 36);
         ManagerDashboardPanel.RoundedButton btnBack =
                 new ManagerDashboardPanel.RoundedButton("Back", ManagerDashboardPanel.NAVY_DARK, Color.WHITE, 14);
         btnBack.setFont(new Font("SansSerif", Font.BOLD, 12));
-        btnBack.setMargin(new Insets(0, 14, 0, 14));
-        btnBack.setPreferredSize(new Dimension(86, 34));
+        btnBack.setPreferredSize(backSize);
+        btnBack.setMinimumSize(backSize);
+        btnBack.setMaximumSize(backSize);
         btnBack.addActionListener(e -> subLayout.show(subHost, CARD_LIST));
-        btnRow.add(btnBack, BorderLayout.WEST);
+        btnRow.add(btnBack);
+
+        btnRow.add(Box.createHorizontalGlue());
 
         JPanel rightBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         rightBtns.setOpaque(false);
 
+        Dimension disableSize = new Dimension(155, 36);
         ManagerDashboardPanel.RoundedButton btnDisable =
                 new ManagerDashboardPanel.RoundedButton("Disable employee", ManagerDashboardPanel.RED, Color.WHITE, 14);
         btnDisable.setFont(new Font("SansSerif", Font.BOLD, 12));
-        btnDisable.setMargin(new Insets(0, 12, 0, 12));
-        btnDisable.setPreferredSize(new Dimension(142, 34));
+        btnDisable.setPreferredSize(disableSize);
+        btnDisable.setMinimumSize(disableSize);
+        btnDisable.setMaximumSize(disableSize);
         btnDisable.addActionListener(e -> handleDisableOrDeleteEmployee(editingEmployee));
         rightBtns.add(btnDisable);
 
+        Dimension saveSize = new Dimension(145, 36);
         ManagerDashboardPanel.RoundedButton btnSave =
                 new ManagerDashboardPanel.RoundedButton("Save employee", ManagerDashboardPanel.GREEN_BTN, Color.WHITE, 14);
         btnSave.setFont(new Font("SansSerif", Font.BOLD, 12));
-        btnSave.setMargin(new Insets(0, 14, 0, 14));
-        btnSave.setPreferredSize(new Dimension(132, 34));
+        btnSave.setPreferredSize(saveSize);
+        btnSave.setMinimumSize(saveSize);
+        btnSave.setMaximumSize(saveSize);
         btnSave.addActionListener(e -> handleSaveEditedEmployee());
         rightBtns.add(btnSave);
 
-        btnRow.add(rightBtns, BorderLayout.EAST);
+        btnRow.add(rightBtns);
         card.add(btnRow, gbc);
 
         JPanel centerWrap = new JPanel(new GridBagLayout());
@@ -1202,6 +1230,7 @@ public class ManagerEmployeesPanel extends JPanel {
     private JTextField createRoundedField() {
         JTextField field = new JTextField();
         field.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        field.setPreferredSize(new Dimension(210, 32));
         field.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(new Color(145, 145, 145), 1, true),
                 BorderFactory.createEmptyBorder(4, 10, 4, 10)));
