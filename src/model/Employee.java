@@ -63,7 +63,7 @@ public class Employee {
     }
 
     public String getLastName() {
-        this.lastName = lastName;
+        return lastName;
     }
 
     public void setLastName(String lastName) {
