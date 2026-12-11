@@ -3,6 +3,7 @@ package dao;
 import db.DBConnection;
 import model.Payroll;
 import model.PayrollDeduction;
+import model.SystemConstants;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -13,6 +14,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -121,14 +123,11 @@ public class PayrollDAO {
         }
     }
 
-    public List<Payroll> getPayrollByPeriod(
-            java.time.LocalDate start,
-            java.time.LocalDate end) throws SQLException {
-
+    public List<Payroll> getPayrollByPeriod(LocalDate start, LocalDate end) throws SQLException {
         List<Payroll> list = new ArrayList<>();
         Map<Integer, Payroll> byPayrollId = new HashMap<>();
 
-        String sql = "SELECT p.*, e.employee_name, e.position "
+        String sql = "SELECT p.*, e.first_name, e.middle_name, e.last_name, e.position "
                 + "FROM payroll p "
                 + "LEFT JOIN employees e ON p.employee_id = e.employee_id "
                 + "WHERE p.pay_period_start = ? AND p.pay_period_end = ? "
@@ -147,7 +146,11 @@ public class PayrollDAO {
                     int payrollId = rs.getInt("payroll_id");
                     p.setPayrollId(payrollId);
                     p.setEmployeeId(rs.getInt("employee_id"));
-                    p.setEmployeeName(rs.getString("employee_name"));
+                    p.setEmployeeName(formatFullName(
+                            rs.getString("first_name"),
+                            rs.getString("middle_name"),
+                            rs.getString("last_name")
+                    ));
                     p.setPosition(rs.getString("position"));
 
                     Date startDate = rs.getDate("pay_period_start");
@@ -241,12 +244,13 @@ public class PayrollDAO {
 
     public BigDecimal getMonthlyBasicSalary(int employeeId) throws SQLException {
         String sql = "SELECT basic_salary FROM employees "
-                + "WHERE employee_id = ? AND employee_status = 'Active'";
+                + "WHERE employee_id = ? AND employee_status = ?";
 
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
 
             stmt.setInt(1, employeeId);
+            stmt.setString(2, SystemConstants.ACCOUNT_ACTIVE);
 
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
@@ -258,10 +262,8 @@ public class PayrollDAO {
         return null;
     }
 
-    public BigDecimal getTotalOvertimeHours(
-            int employeeId,
-            java.time.LocalDate start,
-            java.time.LocalDate end) throws SQLException {
+    public BigDecimal getTotalOvertimeHours(int employeeId, LocalDate start, LocalDate end)
+            throws SQLException {
 
         String sql = "SELECT COALESCE(SUM(overtime_hours), 0) AS total_overtime "
                 + "FROM attendance "
@@ -283,6 +285,26 @@ public class PayrollDAO {
         }
 
         return BigDecimal.ZERO;
+    }
+
+    private String formatFullName(String first, String middle, String last) {
+        StringBuilder sb = new StringBuilder();
+        if (first != null && !first.isBlank()) {
+            sb.append(first.trim());
+        }
+        if (middle != null && !middle.isBlank()) {
+            if (sb.length() > 0) {
+                sb.append(" ");
+            }
+            sb.append(middle.trim());
+        }
+        if (last != null && !last.isBlank()) {
+            if (sb.length() > 0) {
+                sb.append(" ");
+            }
+            sb.append(last.trim());
+        }
+        return sb.toString();
     }
 
     private BigDecimal safeMoney(BigDecimal value) {

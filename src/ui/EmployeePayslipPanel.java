@@ -206,11 +206,11 @@ public class EmployeePayslipPanel extends JPanel {
                     record.deductions;
 
             setPayslipData(
-                record.cutoffStart == null
-                    ? null : record.cutoffStart.toLocalDate(),
+                record.payPeriodStart == null
+                    ? null : record.payPeriodStart.toLocalDate(),
 
-                record.cutoffEnd == null
-                    ? null : record.cutoffEnd.toLocalDate(),
+                record.payPeriodEnd == null
+                    ? null : record.payPeriodEnd.toLocalDate(),
 
                 record.workedDays,
 
