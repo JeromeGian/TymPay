@@ -1,3 +1,4 @@
+
 package model;
 
 import java.math.BigDecimal;
@@ -8,7 +9,7 @@ public class Employee {
     private int employeeId;
     private String employeeCode;
 
-    //------------------ Personal Info ------------------
+    // Personal Information
     private String firstName;
     private String middleName;
     private String lastName;
@@ -16,7 +17,7 @@ public class Employee {
     private String contactNumber;
     private String homeAddress;
 
-    //------------------ Employment Info ------------------
+    // Employment Information
     private LocalDate dateHired;
     private String position;
     private String department;
@@ -27,7 +28,6 @@ public class Employee {
 
     public Employee() {}
 
-    //------------------ Employee ID ------------------
     public int getEmployeeId() {
         return employeeId;
     }
@@ -36,7 +36,6 @@ public class Employee {
         this.employeeId = employeeId;
     }
 
-    //------------------ Employee Code ------------------
     public String getEmployeeCode() {
         return employeeCode;
     }
@@ -45,7 +44,6 @@ public class Employee {
         this.employeeCode = employeeCode;
     }
 
-    //------------------ Personal Info ------------------
     public String getFirstName() {
         return firstName;
     }
@@ -63,7 +61,7 @@ public class Employee {
     }
 
     public String getLastName() {
-        this.lastName = lastName;
+        return lastName;
     }
 
     public void setLastName(String lastName) {
@@ -94,7 +92,6 @@ public class Employee {
         this.homeAddress = homeAddress;
     }
 
-    //------------------ Employment Info ------------------
     public LocalDate getDateHired() {
         return dateHired;
     }
@@ -151,13 +148,14 @@ public class Employee {
         this.shiftId = shiftId;
     }
 
-    //------------------ Full Name ------------------
+    // Full Name
     public String getFullName() {
-        String middle = (middleName == null || middleName.trim().isEmpty())
-                ? ""
-                : " " + middleName;
+        String first = firstName == null ? "" : firstName.trim();
+        String middle = middleName == null ? "" : middleName.trim();
+        String last = lastName == null ? "" : lastName.trim();
 
-        return firstName + middle + " " + lastName;
+        return (first + " " + middle + " " + last).trim()
+                .replaceAll("\\s+", " ");
     }
 
     public static class RegularEmployee extends Employee {
@@ -173,4 +171,5 @@ public class Employee {
             setEmploymentStatus(SystemConstants.EMPLOYMENT_CONTRACTUAL);
         }
     }
+
 }

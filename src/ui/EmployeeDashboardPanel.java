@@ -4,6 +4,7 @@ package ui;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -16,6 +17,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -34,10 +36,6 @@ import model.LeaveBalance;
 import model.User;
 import service.AttendanceService;
 
-/**
- * Employee portal dashboard. Keeps the sidebar visible and uses CardLayout
- * to switch between Home, Timesheet, Request, and Payslips.
- */
 public class EmployeeDashboardPanel extends JPanel {
 
     private static final long serialVersionUID = 1L;
@@ -65,10 +63,12 @@ public class EmployeeDashboardPanel extends JPanel {
     private final AttendanceService attendanceService =
             new AttendanceService();
 
+    private final LeaveBalanceDAO leaveBalanceDAO =
+            new LeaveBalanceDAO();
+
     private final CardLayout contentLayout = new CardLayout();
 
-    private final JPanel contentPanel =
-            new JPanel(contentLayout);
+    private final JPanel contentPanel = new JPanel(contentLayout);
 
     private JPanel homePanel;
     private EmployeeTimesheetPanel timesheetPanel;
@@ -84,7 +84,6 @@ public class EmployeeDashboardPanel extends JPanel {
     private JLabel lblTimeInValue;
     private JLabel lblTimeOutValue;
 
-    // ONE ATTENDANCE BUTTON ONLY
     private CircleButton btnAttendance;
 
     private Timer clockTimer;
@@ -126,7 +125,10 @@ public class EmployeeDashboardPanel extends JPanel {
         sidebar.setPreferredSize(
                 new Dimension(SIDEBAR_WIDTH, PANEL_HEIGHT)
         );
-        sidebar.setMinimumSize(new Dimension(SIDEBAR_WIDTH, PANEL_HEIGHT));
+
+        sidebar.setMinimumSize(
+                new Dimension(SIDEBAR_WIDTH, PANEL_HEIGHT)
+        );
 
         JLabel lblCompany = new JLabel("TymPay Company");
         lblCompany.setFont(new Font("SansSerif", Font.BOLD, 17));
@@ -269,7 +271,9 @@ public class EmployeeDashboardPanel extends JPanel {
 
     private void setNavSelected(JButton button, boolean selected) {
 
-        if (button == null) return;
+        if (button == null) {
+            return;
+        }
 
         button.setBackground(selected ? NAVY_LIGHT : NAVY);
         button.setOpaque(selected);
@@ -285,7 +289,7 @@ public class EmployeeDashboardPanel extends JPanel {
         homePanel = createHomePanel();
 
         timesheetPanel = new EmployeeTimesheetPanel(
-                java.util.Collections.emptyList()
+                Collections.emptyList()
         );
 
         requestPanel = new EmployeeRequestPanel(
@@ -310,6 +314,7 @@ public class EmployeeDashboardPanel extends JPanel {
         if (CARD_HOME.equals(cardName)) {
             startClock();
             loadTodayAttendance();
+            refreshLeaveBalances();
         } else {
             stopClock();
         }
@@ -323,11 +328,13 @@ public class EmployeeDashboardPanel extends JPanel {
 
     private void loadTimesheetRecords() {
 
-        if (timesheetPanel == null) return;
+        if (timesheetPanel == null) {
+            return;
+        }
 
         if (employee == null) {
             timesheetPanel.setAttendanceRecords(
-                    java.util.Collections.emptyList()
+                    Collections.emptyList()
             );
             return;
         }
@@ -458,13 +465,18 @@ public class EmployeeDashboardPanel extends JPanel {
 
         int hour = LocalTime.now().getHour();
 
-        if (hour < 12) return "Good morning";
-        if (hour < 18) return "Good afternoon";
+        if (hour < 12) {
+            return "Good morning";
+        }
+
+        if (hour < 18) {
+            return "Good afternoon";
+        }
 
         return "Good evening";
     }
 
-    // ---------------- SINGLE TIME IN / TIME OUT BUTTON ----------------
+    // ---------------- TIME IN / TIME OUT ----------------
 
     private void initTimeInCard(JPanel panel) {
 
@@ -501,7 +513,6 @@ public class EmployeeDashboardPanel extends JPanel {
         lblDate.setBounds(0, 76, 392, 22);
         card.add(lblDate);
 
-        // ONLY ONE BUTTON
         btnAttendance = new CircleButton("TIME IN", GREEN);
         btnAttendance.setBounds(144, 106, 104, 104);
 
@@ -511,7 +522,6 @@ public class EmployeeDashboardPanel extends JPanel {
 
         card.add(btnAttendance);
 
-        // ATTENDANCE INFORMATION
         lblTimeInValue = infoBox(card, "Time in", "-", 17);
         lblTimeOutValue = infoBox(card, "Time out", "-", 148);
 
@@ -555,7 +565,7 @@ public class EmployeeDashboardPanel extends JPanel {
         return lblValue;
     }
 
-    // ---------------- BUTTON STATE ----------------
+    // ---------------- ATTENDANCE BUTTON STATE ----------------
 
     private void updateAttendanceButton(Attendance today) {
 
@@ -637,7 +647,7 @@ public class EmployeeDashboardPanel extends JPanel {
         }
     }
 
-    // ---------------- HANDLE SINGLE BUTTON ACTION ----------------
+    // ---------------- HANDLE ATTENDANCE ACTION ----------------
 
     private void handleAttendanceAction() {
 
@@ -657,13 +667,11 @@ public class EmployeeDashboardPanel extends JPanel {
 
         try {
 
-            // Always check the actual database status first.
             Attendance today =
                     attendanceService.getToday(
                             employee.getEmployeeId()
                     );
 
-            // FIRST ACTION: TIME IN
             if (today == null || today.getTimeIn() == null) {
 
                 String status = attendanceService.timeIn(
@@ -685,10 +693,7 @@ public class EmployeeDashboardPanel extends JPanel {
                                 + "Attendance status: " + status
                 );
 
-            }
-
-            // SECOND ACTION: TIME OUT
-            else if (today.getTimeOut() == null) {
+            } else if (today.getTimeOut() == null) {
 
                 int confirm = JOptionPane.showConfirmDialog(
                         this,
@@ -722,10 +727,7 @@ public class EmployeeDashboardPanel extends JPanel {
                                 + "Your attendance record has been updated."
                 );
 
-            }
-
-            // ALREADY COMPLETED
-            else {
+            } else {
 
                 JOptionPane.showMessageDialog(
                         this,
@@ -751,7 +753,6 @@ public class EmployeeDashboardPanel extends JPanel {
 
         } finally {
 
-            // Restore the correct button state from the database.
             loadTodayAttendance();
         }
     }
@@ -793,7 +794,7 @@ public class EmployeeDashboardPanel extends JPanel {
         card.add(lblWeek);
 
         int[] summary = employee == null
-                ? new int[]{0, 0}
+                ? new int[] {0, 0}
                 : attendanceService.getWeeklySummary(
                         employee.getEmployeeId()
                 );
@@ -824,14 +825,6 @@ public class EmployeeDashboardPanel extends JPanel {
         lblTitle.setBounds(14, 10, 300, 22);
         card.add(lblTitle);
 
-        List<LeaveBalance> balances =
-                employee == null
-                        ? java.util.Collections.emptyList()
-                        : new LeaveBalanceDAO().findByEmployee(
-                                employee.getEmployeeId(),
-                                LocalDate.now().getYear()
-                        );
-
         String[] names = {
                 "Vacation",
                 "Sick",
@@ -842,24 +835,101 @@ public class EmployeeDashboardPanel extends JPanel {
         int y = 42;
 
         for (String name : names) {
+            addRow(card, name, "Loading...", y);
+            y += 32;
+        }
+
+        refreshLeaveBalances();
+    }
+
+    /**
+     * Retrieves the actual leave balances from the database.
+     * Does not hardcode the displayed balance.
+     */
+    private void refreshLeaveBalances() {
+
+        if (homePanel == null || employee == null) {
+            return;
+        }
+
+        List<LeaveBalance> balances =
+                leaveBalanceDAO.findByEmployee(
+                        employee.getEmployeeId(),
+                        LocalDate.now().getYear()
+                );
+
+        String[] names = {
+                "Vacation",
+                "Sick",
+                "Emergency",
+                "Maternity"
+        };
+
+        // The leave card is the second card added after the time card
+        // and summary card. Rebuild only its contents.
+        Component[] components = homePanel.getComponents();
+
+        RoundedPanel leaveCard = null;
+
+        for (Component component : components) {
+            if (component instanceof RoundedPanel) {
+                java.awt.Rectangle bounds = component.getBounds();
+
+                if (bounds.x == 440 && bounds.y == 318) {
+                    leaveCard = (RoundedPanel) component;
+                    break;
+                }
+            }
+        }
+
+        if (leaveCard == null) {
+            return;
+        }
+
+        leaveCard.removeAll();
+
+        JLabel lblTitle = new JLabel("Leave balance");
+        lblTitle.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        lblTitle.setBounds(14, 10, 300, 22);
+        leaveCard.add(lblTitle);
+
+        int y = 42;
+
+        for (String name : names) {
 
             String value = "—";
 
             for (LeaveBalance balance : balances) {
 
-                if (balance.getLeaveName() != null &&
-                        balance.getLeaveName().startsWith(name)) {
+                String leaveName = balance.getLeaveName();
 
-                    value = (int) balance.getRemainingLeaveCredits()
-                            + " days";
+                if (leaveName != null
+                        && leaveName.toLowerCase(Locale.ENGLISH)
+                                .startsWith(name.toLowerCase(Locale.ENGLISH))) {
+
+                    value = formatCredits(
+                            balance.getRemainingLeaveCredits()
+                    ) + " days";
 
                     break;
                 }
             }
 
-            addRow(card, name, value, y);
+            addRow(leaveCard, name, value, y);
             y += 32;
         }
+
+        leaveCard.revalidate();
+        leaveCard.repaint();
+    }
+
+    private String formatCredits(double credits) {
+
+        if (credits == Math.floor(credits)) {
+            return String.valueOf((int) credits);
+        }
+
+        return String.format(Locale.ENGLISH, "%.2f", credits);
     }
 
     private void addRow(
@@ -947,7 +1017,7 @@ public class EmployeeDashboardPanel extends JPanel {
         );
     }
 
-    // ---------------- SINGLE CIRCLE BUTTON ----------------
+    // ---------------- CIRCLE BUTTON ----------------
 
     private static class CircleButton extends JButton {
 

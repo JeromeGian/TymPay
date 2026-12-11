@@ -1,3 +1,4 @@
+
 package dao;
 
 import java.math.BigDecimal;
@@ -27,12 +28,9 @@ public class EmployeeDAO {
         String sql = "SELECT * FROM employees WHERE employee_id = ?";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-
             ps.setInt(1, employeeId);
             try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return mapRow(rs);
-                }
+                if (rs.next()) return mapRow(rs);
             }
         } catch (SQLException ex) {
             ex.printStackTrace();
@@ -42,18 +40,12 @@ public class EmployeeDAO {
 
     public List<Employee> getAllEmployees() {
         List<Employee> list = new ArrayList<>();
-        String sql = "SELECT * FROM employees "
-                   + "WHERE employee_status = ? "
-                   + "ORDER BY employee_id ASC";
-
+        String sql = "SELECT * FROM employees WHERE employee_status = ? ORDER BY employee_id ASC";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-
             ps.setString(1, SystemConstants.ACCOUNT_ACTIVE);
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    list.add(mapRow(rs));
-                }
+                while (rs.next()) list.add(mapRow(rs));
             }
         } catch (SQLException ex) {
             ex.printStackTrace();
@@ -65,26 +57,21 @@ public class EmployeeDAO {
         List<Employee> list = new ArrayList<>();
         StringBuilder sql = new StringBuilder(
                 "SELECT * FROM employees WHERE employee_status = ? ");
-
         boolean hasKeyword = keyword != null && !keyword.trim().isEmpty();
-        boolean hasDept = department != null
-                && !department.trim().isEmpty()
+        boolean hasDept = department != null && !department.trim().isEmpty()
                 && !"All departments".equalsIgnoreCase(department.trim());
 
         if (hasKeyword) {
-            sql.append("AND (employee_code LIKE ? ")
-               .append("OR CONCAT(first_name, ' ', last_name) LIKE ? ")
+            sql.append("AND (employee_code LIKE ")
+               .append("? OR CONCAT(first_name, ' ', last_name) LIKE ? ")
                .append("OR CONCAT(last_name, ', ', first_name) LIKE ? ")
                .append("OR CAST(employee_id AS CHAR) LIKE ?) ");
         }
-        if (hasDept) {
-            sql.append("AND department = ? ");
-        }
+        if (hasDept) sql.append("AND department = ? ");
         sql.append("ORDER BY employee_id ASC");
 
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql.toString())) {
-
             int idx = 1;
             ps.setString(idx++, SystemConstants.ACCOUNT_ACTIVE);
 
@@ -95,14 +82,11 @@ public class EmployeeDAO {
                 ps.setString(idx++, pattern);
                 ps.setString(idx++, pattern);
             }
-            if (hasDept) {
-                ps.setString(idx++, department.trim());
-            }
+
+            if (hasDept) ps.setString(idx++, department.trim());
 
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    list.add(mapRow(rs));
-                }
+                while (rs.next()) list.add(mapRow(rs));
             }
         } catch (SQLException ex) {
             ex.printStackTrace();
@@ -110,46 +94,58 @@ public class EmployeeDAO {
         return list;
     }
 
-    /** Creates an employee record and corresponding system_users login account. */
+    /** Creates employee, login account, and initial leave balances atomically. */
     public String addEmployee(Employee emp, int employeePin) {
-        LocalDate effectiveHireDate = (emp.getDateHired() != null) ? emp.getDateHired() : LocalDate.now();
-        String employmentType = (emp.getEmploymentStatus() != null && !emp.getEmploymentStatus().isBlank())
-                ? emp.getEmploymentStatus()
-                : SystemConstants.EMPLOYMENT_REGULAR;
-        String accountStatus = (emp.getEmployeeStatus() != null && !emp.getEmployeeStatus().isBlank())
-                ? emp.getEmployeeStatus()
-                : SystemConstants.ACCOUNT_ACTIVE;
+        if (emp == null) return null;
 
-        String insertEmployeeSql = "INSERT INTO employees "
-                + "(employee_code, first_name, middle_name, last_name, date_of_birth, contact_number, "
-                + "home_address, date_hired, position, department, employment_status, employee_status, "
-                + "basic_salary, shift_id) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        LocalDate effectiveHireDate = emp.getDateHired() != null
+                ? emp.getDateHired() : LocalDate.now();
+
+        String employmentType = emp.getEmploymentStatus() != null
+                && !emp.getEmploymentStatus().isBlank()
+                ? emp.getEmploymentStatus() : SystemConstants.EMPLOYMENT_REGULAR;
+
+        String accountStatus = emp.getEmployeeStatus() != null
+                && !emp.getEmployeeStatus().isBlank()
+                ? emp.getEmployeeStatus() : SystemConstants.ACCOUNT_ACTIVE;
+
+        String insertEmployeeSql =
+                "INSERT INTO employees "
+              + "(employee_code, first_name, middle_name, last_name, "
+              + "date_of_birth, contact_number, home_address, date_hired, "
+              + "position, department, employment_status, employee_status, "
+              + "basic_salary, shift_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         Connection conn = null;
+
         try {
             conn = DBConnection.getConnection();
             conn.setAutoCommit(false);
 
-            String username = userDAO.generateNextUsername(conn, effectiveHireDate.getYear());
-            String code = (emp.getEmployeeCode() != null && !emp.getEmployeeCode().isBlank())
-                    ? emp.getEmployeeCode().trim()
-                    : username;
+            String username = userDAO.generateNextUsername(
+                    conn, effectiveHireDate.getYear());
 
-            Integer shiftId = emp.getShiftId() != null ? emp.getShiftId() : getDefaultShiftId(conn);
+            String code = emp.getEmployeeCode() != null
+                    && !emp.getEmployeeCode().isBlank()
+                    ? emp.getEmployeeCode().trim() : username;
+
+            Integer shiftId = emp.getShiftId() != null
+                    ? emp.getShiftId() : getDefaultShiftId(conn);
 
             int newEmployeeId;
-            try (PreparedStatement ps = conn.prepareStatement(insertEmployeeSql, Statement.RETURN_GENERATED_KEYS)) {
+
+            try (PreparedStatement ps = conn.prepareStatement(
+                    insertEmployeeSql, Statement.RETURN_GENERATED_KEYS)) {
+
                 ps.setString(1, code);
                 ps.setString(2, emp.getFirstName());
                 ps.setString(3, emp.getMiddleName());
                 ps.setString(4, emp.getLastName());
 
-                if (emp.getDateOfBirth() != null) {
+                if (emp.getDateOfBirth() != null)
                     ps.setDate(5, Date.valueOf(emp.getDateOfBirth()));
-                } else {
+                else
                     ps.setNull(5, Types.DATE);
-                }
 
                 ps.setString(6, emp.getContactNumber());
                 ps.setString(7, emp.getHomeAddress());
@@ -158,27 +154,23 @@ public class EmployeeDAO {
                 ps.setString(10, emp.getDepartment());
                 ps.setString(11, employmentType);
                 ps.setString(12, accountStatus);
-                ps.setBigDecimal(13, emp.getBasicSalary() != null ? emp.getBasicSalary() : BigDecimal.ZERO);
 
-                if (shiftId != null) {
+                ps.setBigDecimal(13,
+                        emp.getBasicSalary() != null
+                                ? emp.getBasicSalary() : BigDecimal.ZERO);
+
+                if (shiftId != null)
                     ps.setInt(14, shiftId);
-                } else {
+                else
                     ps.setNull(14, Types.INTEGER);
-                }
 
-                int affectedRows = ps.executeUpdate();
-                if (affectedRows == 0) {
-                    conn.rollback();
-                    return null;
-                }
+                if (ps.executeUpdate() == 0)
+                    throw new SQLException("Employee was not inserted.");
 
                 try (ResultSet keys = ps.getGeneratedKeys()) {
-                    if (keys.next()) {
-                        newEmployeeId = keys.getInt(1);
-                    } else {
-                        conn.rollback();
-                        return null;
-                    }
+                    if (!keys.next())
+                        throw new SQLException("Unable to retrieve new employee ID.");
+                    newEmployeeId = keys.getInt(1);
                 }
             }
 
@@ -187,23 +179,21 @@ public class EmployeeDAO {
             emp.setShiftId(shiftId);
 
             boolean userCreated = userDAO.addUser(
-                    conn,
-                    newEmployeeId,
-                    username,
-                    null,
-                    employeePin,
-                    SystemConstants.ROLE_EMPLOYEE
-            );
+                    conn, newEmployeeId, username, null,
+                    employeePin, SystemConstants.ROLE_EMPLOYEE);
 
-            if (!userCreated) {
-                conn.rollback();
-                return null;
-            }
+            if (!userCreated)
+                throw new SQLException("Employee login account could not be created.");
+
+            initializeLeaveBalances(
+                    conn, newEmployeeId, LocalDate.now().getYear());
 
             conn.commit();
             return username;
+
         } catch (SQLException ex) {
             ex.printStackTrace();
+
             if (conn != null) {
                 try {
                     conn.rollback();
@@ -212,6 +202,7 @@ public class EmployeeDAO {
                 }
             }
             return null;
+
         } finally {
             if (conn != null) {
                 try {
@@ -224,10 +215,63 @@ public class EmployeeDAO {
         }
     }
 
-    /** Preserved original overload for backward compatibility. */
-    public boolean addEmployee(String firstName, String middleName, String lastName,
-                               LocalDate dateHired, String employmentStatus, String employeeStatus,
-                               int employeePin) {
+    /**
+     * Creates missing records for the four leave types shown on the
+     * employee dashboard. Existing balances are never overwritten.
+     */
+    private void initializeLeaveBalances(
+            Connection conn, int employeeId, int year) throws SQLException {
+
+        String sql =
+                "INSERT INTO leave_balances "
+              + "(employee_id, leave_type_id, leave_year, "
+              + "total_leave_credits, used_leave_credits) "
+              + "SELECT ?, lt.leave_type_id, ?, 10.00, 0.00 "
+              + "FROM leave_types lt "
+              + "WHERE LOWER(TRIM(lt.leave_name)) IN "
+              + "('vacation', 'sick', 'emergency', 'maternity') "
+              + "AND NOT EXISTS ("
+              + "SELECT 1 FROM leave_balances lb "
+              + "WHERE lb.employee_id = ? "
+              + "AND lb.leave_type_id = lt.leave_type_id "
+              + "AND lb.leave_year = ?)";
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, employeeId);
+            ps.setInt(2, year);
+            ps.setInt(3, employeeId);
+            ps.setInt(4, year);
+
+            ps.executeUpdate();
+        }
+
+        String verifySql =
+                "SELECT COUNT(*) FROM leave_balances lb "
+              + "INNER JOIN leave_types lt "
+              + "ON lb.leave_type_id = lt.leave_type_id "
+              + "WHERE lb.employee_id = ? AND lb.leave_year = ? "
+              + "AND LOWER(TRIM(lt.leave_name)) IN "
+              + "('vacation', 'sick', 'emergency', 'maternity')";
+
+        try (PreparedStatement ps = conn.prepareStatement(verifySql)) {
+            ps.setInt(1, employeeId);
+            ps.setInt(2, year);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next() || rs.getInt(1) != 4) {
+                    throw new SQLException(
+                            "The four default leave balances could not be initialized.");
+                }
+            }
+        }
+    }
+
+    /** Backward-compatible overload. */
+    public boolean addEmployee(
+            String firstName, String middleName, String lastName,
+            LocalDate dateHired, String employmentStatus,
+            String employeeStatus, int employeePin) {
+
         Employee emp = new Employee();
         emp.setFirstName(firstName);
         emp.setMiddleName(middleName);
@@ -235,71 +279,74 @@ public class EmployeeDAO {
         emp.setDateHired(dateHired);
         emp.setEmploymentStatus(employmentStatus);
         emp.setEmployeeStatus(employeeStatus);
+
         return addEmployee(emp, employeePin) != null;
     }
 
     public boolean updateEmployee(Employee emp) {
-        String sql = "UPDATE employees SET "
-                + "employee_code = ?, first_name = ?, middle_name = ?, last_name = ?, "
-                + "date_of_birth = ?, contact_number = ?, home_address = ?, "
-                + "date_hired = ?, position = ?, department = ?, "
-                + "employment_status = ?, basic_salary = ? "
+        String sql = "UPDATE employees SET employee_code = ?, first_name = ?, middle_name = ?, "
+                + "last_name = ?, date_of_birth = ?, contact_number = ?, home_address = ?, "
+                + "date_hired = ?, position = ?, department = ?, employment_status = ?, basic_salary = ? "
                 + "WHERE employee_id = ?";
 
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
-            String code = (emp.getEmployeeCode() != null && !emp.getEmployeeCode().isBlank())
-                    ? emp.getEmployeeCode().trim()
-                    : null;
+            String code = emp.getEmployeeCode() != null
+                    && !emp.getEmployeeCode().isBlank()
+                    ? emp.getEmployeeCode().trim() : null;
+
             ps.setString(1, code);
             ps.setString(2, emp.getFirstName());
             ps.setString(3, emp.getMiddleName());
             ps.setString(4, emp.getLastName());
 
-            if (emp.getDateOfBirth() != null) {
+            if (emp.getDateOfBirth() != null)
                 ps.setDate(5, Date.valueOf(emp.getDateOfBirth()));
-            } else {
+            else
                 ps.setNull(5, Types.DATE);
-            }
 
             ps.setString(6, emp.getContactNumber());
             ps.setString(7, emp.getHomeAddress());
 
-            if (emp.getDateHired() != null) {
+            if (emp.getDateHired() != null)
                 ps.setDate(8, Date.valueOf(emp.getDateHired()));
-            } else {
+            else
                 ps.setNull(8, Types.DATE);
-            }
 
             ps.setString(9, emp.getPosition());
             ps.setString(10, emp.getDepartment());
+
             ps.setString(11, emp.getEmploymentStatus() != null
-                    ? emp.getEmploymentStatus()
-                    : SystemConstants.EMPLOYMENT_REGULAR);
-            ps.setBigDecimal(12, emp.getBasicSalary() != null
-                    ? emp.getBasicSalary()
-                    : BigDecimal.ZERO);
+                    ? emp.getEmploymentStatus() : SystemConstants.EMPLOYMENT_REGULAR);
+
+            ps.setBigDecimal(12,
+                    emp.getBasicSalary() != null
+                            ? emp.getBasicSalary() : BigDecimal.ZERO);
+
             ps.setInt(13, emp.getEmployeeId());
 
             return ps.executeUpdate() > 0;
+
         } catch (SQLException ex) {
             ex.printStackTrace();
             return false;
         }
     }
 
-    /** Marks both the employee record and their system_users login as Inactive. */
+    /** Marks both employee record and login account as inactive. */
     public boolean deactivateEmployee(int employeeId) {
         String empSql = "UPDATE employees SET employee_status = ? WHERE employee_id = ?";
         String userSql = "UPDATE system_users SET account_status = ? WHERE employee_id = ?";
 
         Connection conn = null;
+
         try {
             conn = DBConnection.getConnection();
             conn.setAutoCommit(false);
 
             int updatedEmp;
+
             try (PreparedStatement psEmp = conn.prepareStatement(empSql)) {
                 psEmp.setString(1, SystemConstants.ACCOUNT_INACTIVE);
                 psEmp.setInt(2, employeeId);
@@ -314,8 +361,10 @@ public class EmployeeDAO {
 
             conn.commit();
             return updatedEmp > 0;
+
         } catch (SQLException ex) {
             ex.printStackTrace();
+
             if (conn != null) {
                 try {
                     conn.rollback();
@@ -324,6 +373,7 @@ public class EmployeeDAO {
                 }
             }
             return false;
+
         } finally {
             if (conn != null) {
                 try {
@@ -339,61 +389,69 @@ public class EmployeeDAO {
     public String getShiftScheduleText(Integer shiftId) {
         if (shiftId != null && shiftId > 0) {
             String sql = "SELECT start_time, end_time FROM shifts WHERE shift_id = ?";
+
             try (Connection conn = DBConnection.getConnection();
                  PreparedStatement ps = conn.prepareStatement(sql)) {
+
                 ps.setInt(1, shiftId);
+
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         Time start = rs.getTime("start_time");
                         Time end = rs.getTime("end_time");
+
                         if (start != null && end != null) {
-                            DateTimeFormatter fmt = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
-                            return start.toLocalTime().format(fmt) + " - " + end.toLocalTime().format(fmt);
+                            DateTimeFormatter fmt =
+                                    DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
+
+                            return start.toLocalTime().format(fmt)
+                                    + " - " + end.toLocalTime().format(fmt);
                         }
                     }
                 }
             } catch (SQLException ignored) {
+                // Use default schedule text.
             }
         }
+
         return "9:00 AM - 5:00 PM";
     }
 
     private Integer getDefaultShiftId(Connection conn) {
         String sql = "SELECT shift_id FROM shifts ORDER BY shift_id ASC LIMIT 1";
+
         try (PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
-            if (rs.next()) {
-                return rs.getInt("shift_id");
-            }
+            if (rs.next()) return rs.getInt("shift_id");
         } catch (SQLException ignored) {
+            // A null shift is allowed when no shift has been configured.
         }
+
         return null;
     }
 
     private Employee mapRow(ResultSet rs) throws SQLException {
         Employee e = new Employee();
+
         int id = rs.getInt("employee_id");
         e.setEmployeeId(id);
 
         String code = rs.getString("employee_code");
-        e.setEmployeeCode(code != null && !code.isBlank() ? code : String.format("EMP-%03d", id));
+        e.setEmployeeCode(code != null && !code.isBlank()
+                ? code : String.format("EMP-%03d", id));
 
         e.setFirstName(rs.getString("first_name"));
         e.setMiddleName(rs.getString("middle_name"));
         e.setLastName(rs.getString("last_name"));
 
         Date dob = rs.getDate("date_of_birth");
-        if (dob != null) {
-            e.setDateOfBirth(dob.toLocalDate());
-        }
+        if (dob != null) e.setDateOfBirth(dob.toLocalDate());
 
         e.setContactNumber(rs.getString("contact_number"));
         e.setHomeAddress(rs.getString("home_address"));
 
         Date hired = rs.getDate("date_hired");
-        if (hired != null) {
-            e.setDateHired(hired.toLocalDate());
-        }
+        if (hired != null) e.setDateHired(hired.toLocalDate());
 
         e.setPosition(rs.getString("position"));
         e.setDepartment(rs.getString("department"));
@@ -402,9 +460,8 @@ public class EmployeeDAO {
         e.setBasicSalary(rs.getBigDecimal("basic_salary"));
 
         int shiftId = rs.getInt("shift_id");
-        if (!rs.wasNull()) {
-            e.setShiftId(shiftId);
-        }
+        if (!rs.wasNull()) e.setShiftId(shiftId);
+
         return e;
     }
 }

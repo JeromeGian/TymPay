@@ -36,7 +36,7 @@ public class MainFrame extends JFrame {
     public MainFrame() {
 
         setTitle("TymPay");
-        setDefaultCloseOperation(EXIT_ON_CLOSE);
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setResizable(false);
 
         cards.setPreferredSize(
@@ -45,7 +45,7 @@ public class MainFrame extends JFrame {
 
         setContentPane(cards);
 
-        // Initialize Login
+        // Initialize Login Panel
         loginPanel = new LoginPanel(this);
         cards.add(loginPanel, CARD_LOGIN);
 
@@ -63,11 +63,14 @@ public class MainFrame extends JFrame {
 
         removeDashboard();
 
-        loginPanel.clearFields();
+        if (loginPanel != null) {
+            loginPanel.clearFields();
+        }
 
         cardLayout.show(cards, CARD_LOGIN);
 
         setTitle("TymPay - Login");
+
         revalidate();
         repaint();
     }
@@ -105,7 +108,8 @@ public class MainFrame extends JFrame {
 
         } else if (SystemConstants.ROLE_PAYROLL_CLERK.equals(role)) {
 
-            panel = new PayclerkDashboardPanel(this, user);
+            // Payroll Clerk opens the integrated Payroll Processing page.
+            panel = new PayrollProcessingPanel(this, user);
             title = "TymPay - Payroll Clerk Portal";
 
         } else {
@@ -120,10 +124,9 @@ public class MainFrame extends JFrame {
             return;
         }
 
-        // Remove previously displayed dashboard
+        // Remove previous dashboard before displaying the new one.
         removeDashboard();
 
-        // Register and display the appropriate dashboard
         dashboardPanel = panel;
 
         cards.add(dashboardPanel, CARD_DASHBOARD);
@@ -147,6 +150,8 @@ public class MainFrame extends JFrame {
             cards.remove(dashboardPanel);
             dashboardPanel = null;
 
+            cards.revalidate();
+            cards.repaint();
         }
     }
 }
