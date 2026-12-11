@@ -1,6 +1,6 @@
 -- =====================================================
 -- TYMPAY: EMPLOYEE ATTENDANCE AND PAYROLL SYSTEM
--- Fixed database schema
+-- Final matched database schema
 -- MySQL 8.0+
 -- =====================================================
 
@@ -13,9 +13,8 @@ COLLATE utf8mb4_unicode_ci;
 
 USE tympay_db;
 
-/*
 -- =====================================================
--- 0. SHIFTS (Matches Employee.shiftId)
+-- 0. SHIFTS (Matches Employee.shiftId & EmployeeDAO)
 -- =====================================================
 
 CREATE TABLE shifts (
@@ -29,7 +28,7 @@ CREATE TABLE shifts (
     CONSTRAINT chk_shifts_grace_nonneg
         CHECK (grace_period_minutes >= 0)
 );
-*/
+
 
 -- =====================================================
 -- 1. EMPLOYEES
@@ -71,7 +70,7 @@ CREATE INDEX idx_employees_status ON employees (employee_status, employment_stat
 
 
 -- =====================================================
--- 2. SYSTEM USERS
+-- 2. SYSTEM USERS & LOGIN COMPATIBILITY VIEW
 -- =====================================================
 
 CREATE TABLE system_users (
@@ -97,6 +96,20 @@ CREATE TABLE system_users (
         ON UPDATE CASCADE
         ON DELETE SET NULL
 );
+
+CREATE OR REPLACE VIEW users AS
+SELECT
+    user_id,
+    employee_id,
+    username,
+    password_hash,
+    employee_pin_hash AS pin_hash,
+    user_role AS role,
+    account_status,
+    login_attempts AS failed_attempts,
+    last_login,
+    created_at
+FROM system_users;
 
 
 -- =====================================================
@@ -152,14 +165,14 @@ CREATE TABLE leave_types (
     leave_type_id INT AUTO_INCREMENT PRIMARY KEY,
     leave_code VARCHAR(10) NOT NULL UNIQUE,
     leave_name VARCHAR(100) NOT NULL UNIQUE,
-    total_days INT NOT NULL,
+    total_days DECIMAL(6,2) NOT NULL DEFAULT 0.00,
     leave_period ENUM('Annual', 'Per Event')
         NOT NULL DEFAULT 'Annual',
     description VARCHAR(255) NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT chk_leave_types_days_nonneg
-        CHECK (total_days >= 0)
+        CHECK (total_days >= 0.00)
 );
 
 
@@ -336,19 +349,19 @@ CREATE TABLE leave_documents (
 
 
 -- =====================================================
--- 9. PAYROLL
+-- 9. PAYROLL (Aligned with PayrollDAO & EmployeePayslipDAO)
 -- =====================================================
 
 CREATE TABLE payroll (
     payroll_id INT AUTO_INCREMENT PRIMARY KEY,
     employee_id INT NOT NULL,
-    cutoff_start DATE NOT NULL,
-    cutoff_end DATE NOT NULL,
-    basic_salary DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    pay_period_start DATE NOT NULL,
+    pay_period_end DATE NOT NULL,
+    basic_pay DECIMAL(12,2) NOT NULL DEFAULT 0.00,
     overtime_pay DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    gross_salary DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    gross_pay DECIMAL(12,2) NOT NULL DEFAULT 0.00,
     total_deductions DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-    net_salary DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    net_pay DECIMAL(12,2) NOT NULL DEFAULT 0.00,
     payroll_status ENUM(
         'Draft',
         'Processed',
@@ -358,19 +371,19 @@ CREATE TABLE payroll (
     processed_at DATETIME NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT uq_employee_payroll_cutoff
-        UNIQUE (employee_id, cutoff_start, cutoff_end),
+    CONSTRAINT uq_employee_payroll_period
+        UNIQUE (employee_id, pay_period_start, pay_period_end),
 
     CONSTRAINT chk_payroll_dates
-        CHECK (cutoff_end >= cutoff_start),
+        CHECK (pay_period_end >= pay_period_start),
 
     CONSTRAINT chk_payroll_amounts_nonneg
         CHECK (
-            basic_salary >= 0.00
+            basic_pay >= 0.00
             AND overtime_pay >= 0.00
-            AND gross_salary >= 0.00
+            AND gross_pay >= 0.00
             AND total_deductions >= 0.00
-            AND net_salary >= 0.00
+            AND net_pay >= 0.00
         ),
 
     CONSTRAINT fk_payroll_employee
@@ -552,16 +565,16 @@ INSERT INTO leave_types (
     description
 )
 VALUES
-('SIL', 'Service Incentive', 5, 'Annual', 'Service Incentive Leave'),
-('EL', 'Emergency', 3, 'Annual', 'Emergency Leave'),
-('VL', 'Vacation', 15, 'Annual', 'Vacation Leave'),
-('SL', 'Sick', 15, 'Annual', 'Sick Leave'),
-('ML', 'Maternity', 105, 'Per Event', 'Maternity Leave'),
-('PL', 'Paternity', 7, 'Per Event', 'Paternity Leave'),
-('SPL', 'Solo Parent', 7, 'Annual', 'Solo Parent Leave'),
-('SLW', 'Special Leave for Women', 30, 'Per Event', 'Special Leave for Women'),
-('VAWC', 'VAWC', 10, 'Per Event', 'Violence Against Women and Their Children Leave'),
-('ADL', 'Adoption', 60, 'Per Event', 'Adoption Leave');
+('SIL', 'Service Incentive', 5.00, 'Annual', 'Service Incentive Leave'),
+('EL', 'Emergency', 3.00, 'Annual', 'Emergency Leave'),
+('VL', 'Vacation', 15.00, 'Annual', 'Vacation Leave'),
+('SL', 'Sick', 15.00, 'Annual', 'Sick Leave'),
+('ML', 'Maternity', 105.00, 'Per Event', 'Maternity Leave'),
+('PL', 'Paternity', 7.00, 'Per Event', 'Paternity Leave'),
+('SPL', 'Solo Parent', 7.00, 'Annual', 'Solo Parent Leave'),
+('SLW', 'Special Leave for Women', 30.00, 'Per Event', 'Special Leave for Women'),
+('VAWC', 'VAWC', 10.00, 'Per Event', 'Violence Against Women and Their Children Leave'),
+('ADL', 'Adoption', 60.00, 'Per Event', 'Adoption Leave');
 
 
 -- =====================================================

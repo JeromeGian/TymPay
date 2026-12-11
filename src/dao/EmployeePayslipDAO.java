@@ -1,4 +1,3 @@
-
 package dao;
 
 import java.math.BigDecimal;
@@ -16,8 +15,8 @@ public class EmployeePayslipDAO {
 
     public static class PayslipRecord {
         public int payrollId;
-        public Date cutoffStart;
-        public Date cutoffEnd;
+        public Date payPeriodStart;
+        public Date payPeriodEnd;
         public int workedDays;
 
         public String position;
@@ -36,21 +35,21 @@ public class EmployeePayslipDAO {
             throws SQLException {
 
         String sql =
-            "SELECT p.payroll_id, p.cutoff_start, p.cutoff_end, " +
-            "p.basic_salary, p.overtime_pay, p.gross_salary, " +
-            "p.total_deductions, p.net_salary, e.position, " +
+            "SELECT p.payroll_id, p.pay_period_start, p.pay_period_end, " +
+            "p.basic_pay, p.overtime_pay, p.gross_pay, " +
+            "p.total_deductions, p.net_pay, e.position, " +
             "(SELECT COUNT(DISTINCT a.attendance_date) " +
             " FROM attendance a " +
             " WHERE a.employee_id = p.employee_id " +
-            " AND a.attendance_date BETWEEN p.cutoff_start AND p.cutoff_end " +
+            " AND a.attendance_date BETWEEN p.pay_period_start AND p.pay_period_end " +
             " AND a.attendance_status IN ('Present','Late','Half Day')" +
             ") AS worked_days " +
             "FROM payroll p " +
             "INNER JOIN employees e ON e.employee_id = p.employee_id " +
             "INNER JOIN payslips ps ON ps.payroll_id = p.payroll_id " +
             "WHERE p.employee_id = ? " +
-            "AND p.payroll_status = 'Released' " +
-            "ORDER BY p.cutoff_end DESC, p.payroll_id DESC " +
+            "AND p.payroll_status = 'RELEASED' " +
+            "ORDER BY p.pay_period_end DESC, p.payroll_id DESC " +
             "LIMIT 1";
 
         try (Connection conn = DBConnection.getConnection();
@@ -67,15 +66,14 @@ public class EmployeePayslipDAO {
                 PayslipRecord record = new PayslipRecord();
 
                 record.payrollId = rs.getInt("payroll_id");
-                record.cutoffStart = rs.getDate("cutoff_start");
-                record.cutoffEnd = rs.getDate("cutoff_end");
+                record.payPeriodStart = rs.getDate("pay_period_start");
+                record.payPeriodEnd = rs.getDate("pay_period_end");
 
-                record.basicPay = rs.getBigDecimal("basic_salary");
+                record.basicPay = rs.getBigDecimal("basic_pay");
                 record.overtimePay = rs.getBigDecimal("overtime_pay");
-                record.grossPay = rs.getBigDecimal("gross_salary");
-                record.totalDeductions =
-                        rs.getBigDecimal("total_deductions");
-                record.netPay = rs.getBigDecimal("net_salary");
+                record.grossPay = rs.getBigDecimal("gross_pay");
+                record.totalDeductions = rs.getBigDecimal("total_deductions");
+                record.netPay = rs.getBigDecimal("net_pay");
 
                 record.position = rs.getString("position");
                 record.workedDays = rs.getInt("worked_days");
