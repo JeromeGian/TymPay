@@ -18,6 +18,7 @@ import java.util.Locale;
 import db.DBConnection;
 import model.Employee;
 import model.SystemConstants;
+import service.PasswordUtil;
 
 public class EmployeeDAO {
 
@@ -239,53 +240,103 @@ public class EmployeeDAO {
     }
 
     public boolean updateEmployee(Employee emp) {
+        return updateEmployee(emp, null);
+    }
+
+    /**
+     * Updates employee details and, when supplied, the employee login PIN.
+     * The PIN is stored only as a one-way hash in system_users.
+     */
+    public boolean updateEmployee(Employee emp, String newPin) {
         String sql = "UPDATE employees SET "
                 + "employee_code = ?, first_name = ?, middle_name = ?, last_name = ?, "
                 + "date_of_birth = ?, contact_number = ?, home_address = ?, "
                 + "date_hired = ?, position = ?, department = ?, "
                 + "employment_status = ?, basic_salary = ? "
                 + "WHERE employee_id = ?";
+        String pinSql = "UPDATE system_users SET employee_pin_hash = ? WHERE employee_id = ?";
 
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        Connection conn = null;
+        try {
+            conn = DBConnection.getConnection();
+            conn.setAutoCommit(false);
 
-            String code = (emp.getEmployeeCode() != null && !emp.getEmployeeCode().isBlank())
-                    ? emp.getEmployeeCode().trim()
-                    : null;
-            ps.setString(1, code);
-            ps.setString(2, emp.getFirstName());
-            ps.setString(3, emp.getMiddleName());
-            ps.setString(4, emp.getLastName());
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                String code = (emp.getEmployeeCode() != null && !emp.getEmployeeCode().isBlank())
+                        ? emp.getEmployeeCode().trim()
+                        : null;
+                ps.setString(1, code);
+                ps.setString(2, emp.getFirstName());
+                ps.setString(3, emp.getMiddleName());
+                ps.setString(4, emp.getLastName());
 
-            if (emp.getDateOfBirth() != null) {
-                ps.setDate(5, Date.valueOf(emp.getDateOfBirth()));
-            } else {
-                ps.setNull(5, Types.DATE);
+                if (emp.getDateOfBirth() != null) {
+                    ps.setDate(5, Date.valueOf(emp.getDateOfBirth()));
+                } else {
+                    ps.setNull(5, Types.DATE);
+                }
+
+                ps.setString(6, emp.getContactNumber());
+                ps.setString(7, emp.getHomeAddress());
+
+                if (emp.getDateHired() != null) {
+                    ps.setDate(8, Date.valueOf(emp.getDateHired()));
+                } else {
+                    ps.setNull(8, Types.DATE);
+                }
+
+                ps.setString(9, emp.getPosition());
+                ps.setString(10, emp.getDepartment());
+                ps.setString(11, emp.getEmploymentStatus() != null
+                        ? emp.getEmploymentStatus()
+                        : SystemConstants.EMPLOYMENT_REGULAR);
+                ps.setBigDecimal(12, emp.getBasicSalary() != null
+                        ? emp.getBasicSalary()
+                        : BigDecimal.ZERO);
+                ps.setInt(13, emp.getEmployeeId());
+
+                if (ps.executeUpdate() <= 0) {
+                    conn.rollback();
+                    return false;
+                }
             }
 
-            ps.setString(6, emp.getContactNumber());
-            ps.setString(7, emp.getHomeAddress());
-
-            if (emp.getDateHired() != null) {
-                ps.setDate(8, Date.valueOf(emp.getDateHired()));
-            } else {
-                ps.setNull(8, Types.DATE);
+            if (newPin != null && !newPin.isBlank()) {
+                if (!newPin.matches("\\d{4}")) {
+                    conn.rollback();
+                    return false;
+                }
+                try (PreparedStatement psPin = conn.prepareStatement(pinSql)) {
+                    psPin.setString(1, PasswordUtil.hash(newPin));
+                    psPin.setInt(2, emp.getEmployeeId());
+                    if (psPin.executeUpdate() <= 0) {
+                        conn.rollback();
+                        return false;
+                    }
+                }
             }
 
-            ps.setString(9, emp.getPosition());
-            ps.setString(10, emp.getDepartment());
-            ps.setString(11, emp.getEmploymentStatus() != null
-                    ? emp.getEmploymentStatus()
-                    : SystemConstants.EMPLOYMENT_REGULAR);
-            ps.setBigDecimal(12, emp.getBasicSalary() != null
-                    ? emp.getBasicSalary()
-                    : BigDecimal.ZERO);
-            ps.setInt(13, emp.getEmployeeId());
-
-            return ps.executeUpdate() > 0;
+            conn.commit();
+            return true;
         } catch (SQLException ex) {
             ex.printStackTrace();
+            if (conn != null) {
+                try {
+                    conn.rollback();
+                } catch (SQLException rollbackEx) {
+                    rollbackEx.printStackTrace();
+                }
+            }
             return false;
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.setAutoCommit(true);
+                    conn.close();
+                } catch (SQLException closeEx) {
+                    closeEx.printStackTrace();
+                }
+            }
         }
     }
 
