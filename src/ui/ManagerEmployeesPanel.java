@@ -33,6 +33,7 @@ import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
+import javax.swing.JPasswordField;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
@@ -99,6 +100,7 @@ public class ManagerEmployeesPanel extends JPanel {
     private JTextField txtAddDateHired;
     private JTextField txtAddPosition;
     private JTextField txtAddBasicSalary;
+    private JPasswordField txtAddPin;
     private JTextField txtAddDepartment;
     private JComboBox<String> cmbAddEmploymentType;
 
@@ -114,6 +116,7 @@ public class ManagerEmployeesPanel extends JPanel {
     private JTextField txtEditPosition;
     private JTextField txtEditDepartment;
     private JTextField txtEditBasicSalary;
+    private JPasswordField txtEditPin;
     private JComboBox<String> cmbEditEmploymentType;
 
     public ManagerEmployeesPanel(Runnable onDataChanged) {
@@ -647,9 +650,9 @@ public class ManagerEmployeesPanel extends JPanel {
         RoundedPanel card = createBorderedCard(18, Color.WHITE, ManagerDashboardPanel.NAVY_DARK);
         card.setLayout(new GridBagLayout());
         card.setBorder(BorderFactory.createEmptyBorder(20, 24, 22, 24));
-        card.setPreferredSize(new Dimension(560, 525));
+        card.setPreferredSize(new Dimension(560, 575));
         
-        Dimension cardSize = new Dimension(560, 525);
+        Dimension cardSize = new Dimension(560, 575);
         card.setPreferredSize(cardSize);
         card.setMinimumSize(cardSize);
 
@@ -734,8 +737,15 @@ public class ManagerEmployeesPanel extends JPanel {
         cmbAddEmploymentType.setPreferredSize(new Dimension(210, 32));
         card.add(labeledField("Employment type", cmbAddEmploymentType), gbc);
 
-        // Footer Buttons
         gbc.gridy = 8;
+        gbc.gridx = 0;
+        gbc.gridwidth = 2;
+        txtAddPin = createRoundedPasswordField();
+        txtAddPin.setToolTipText("Enter a 4-digit employee PIN");
+        card.add(labeledField("Employee PIN *", txtAddPin), gbc);
+
+        // Footer Buttons
+        gbc.gridy = 9;
         gbc.gridx = 0;
         gbc.gridwidth = 2;
         gbc.insets = new Insets(18, 6, 4, 6);
@@ -806,6 +816,7 @@ public class ManagerEmployeesPanel extends JPanel {
         txtAddDateHired.setText("");
         txtAddPosition.setText("");
         txtAddBasicSalary.setText("");
+        txtAddPin.setText("");
         txtAddDepartment.setText("");
         cmbAddEmploymentType.setSelectedIndex(0);
     }
@@ -822,11 +833,13 @@ public class ManagerEmployeesPanel extends JPanel {
         String salaryText = txtAddBasicSalary.getText().trim();
         String department = txtAddDepartment.getText().trim();
         String empType = (String) cmbAddEmploymentType.getSelectedItem();
+        String pin = new String(txtAddPin.getPassword()).trim();
 
         if (firstName.isEmpty() || lastName.isEmpty() || dobText.isEmpty()
-                || contact.isEmpty() || hiredText.isEmpty() || position.isEmpty() || salaryText.isEmpty()) {
+                || contact.isEmpty() || hiredText.isEmpty() || position.isEmpty() || salaryText.isEmpty()
+                || !pin.matches("\\d{4}")) {
             JOptionPane.showMessageDialog(this,
-                    "Please fill in all required fields marked with *.",
+                    "Please fill in all required fields. Employee PIN must contain exactly 4 digits.",
                     "Missing Information", JOptionPane.WARNING_MESSAGE);
             return;
         }
@@ -874,8 +887,7 @@ public class ManagerEmployeesPanel extends JPanel {
         newEmp.setEmployeeStatus(SystemConstants.ACCOUNT_ACTIVE);
         newEmp.setBasicSalary(basicSalary);
 
-        int defaultPin = 1234;
-        String generatedUsername = employeeDAO.addEmployee(newEmp, defaultPin);
+        String generatedUsername = employeeDAO.addEmployee(newEmp, Integer.parseInt(pin));
 
         if (generatedUsername != null) {
             loadEmployeesData();
@@ -886,7 +898,7 @@ public class ManagerEmployeesPanel extends JPanel {
                 onDataChanged.run();
             }
             JOptionPane.showMessageDialog(this,
-                    "Employee added successfully!\nUsername: " + generatedUsername + "\nDefault PIN: " + defaultPin,
+                    "Employee added successfully!\nUsername: " + generatedUsername,
                     "Employee Saved", JOptionPane.INFORMATION_MESSAGE);
             subLayout.show(subHost, CARD_LIST);
         } else {
@@ -913,9 +925,9 @@ public class ManagerEmployeesPanel extends JPanel {
         RoundedPanel card = createBorderedCard(18, Color.WHITE, ManagerDashboardPanel.NAVY_DARK);
         card.setLayout(new GridBagLayout());
         card.setBorder(BorderFactory.createEmptyBorder(20, 24, 22, 24));
-        card.setPreferredSize(new Dimension(560, 525));
+        card.setPreferredSize(new Dimension(560, 575));
         
-        Dimension cardSize = new Dimension(560, 525);
+        Dimension cardSize = new Dimension(560, 575);
         card.setPreferredSize(cardSize);
         card.setMinimumSize(cardSize);
 
@@ -999,8 +1011,15 @@ public class ManagerEmployeesPanel extends JPanel {
         cmbEditEmploymentType.setPreferredSize(new Dimension(210, 32));
         card.add(labeledField("Employment type", cmbEditEmploymentType), gbc);
 
-     // Footer Buttons
         gbc.gridy = 8;
+        gbc.gridx = 0;
+        gbc.gridwidth = 2;
+        txtEditPin = createRoundedPasswordField();
+        txtEditPin.setToolTipText("Leave blank to keep the current PIN; enter 4 digits to change it");
+        card.add(labeledField("New employee PIN (optional)", txtEditPin), gbc);
+
+     // Footer Buttons
+        gbc.gridy = 9;
         gbc.gridx = 0;
         gbc.gridwidth = 2;
         gbc.insets = new Insets(18, 6, 4, 6);
@@ -1070,6 +1089,7 @@ public class ManagerEmployeesPanel extends JPanel {
         txtEditPosition.setText(emp.getPosition() != null ? emp.getPosition() : "");
         txtEditDepartment.setText(emp.getDepartment() != null ? emp.getDepartment() : "");
         txtEditBasicSalary.setText(emp.getBasicSalary() != null ? emp.getBasicSalary().toPlainString() : "0.00");
+        txtEditPin.setText("");
 
         if (SystemConstants.EMPLOYMENT_CONTRACTUAL.equalsIgnoreCase(emp.getEmploymentStatus())) {
             cmbEditEmploymentType.setSelectedItem(SystemConstants.EMPLOYMENT_CONTRACTUAL);
@@ -1096,6 +1116,14 @@ public class ManagerEmployeesPanel extends JPanel {
         String department = txtEditDepartment.getText().trim();
         String salaryText = txtEditBasicSalary.getText().trim();
         String empType = (String) cmbEditEmploymentType.getSelectedItem();
+        String newPin = new String(txtEditPin.getPassword()).trim();
+
+        if (!newPin.isEmpty() && !newPin.matches("\\d{4}")) {
+            JOptionPane.showMessageDialog(this,
+                    "Employee PIN must contain exactly 4 digits, or be left blank to keep the current PIN.",
+                    "Invalid PIN", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
 
         if (firstName.isEmpty() || lastName.isEmpty() || dobText.isEmpty()
                 || contact.isEmpty() || hiredText.isEmpty() || position.isEmpty() || salaryText.isEmpty()) {
@@ -1146,7 +1174,7 @@ public class ManagerEmployeesPanel extends JPanel {
         editingEmployee.setEmploymentStatus(empType);
         editingEmployee.setBasicSalary(basicSalary);
 
-        boolean updated = employeeDAO.updateEmployee(editingEmployee);
+        boolean updated = employeeDAO.updateEmployee(editingEmployee, newPin);
         if (updated) {
             loadEmployeesData();
             selectedEmployee = editingEmployee;
@@ -1225,6 +1253,16 @@ public class ManagerEmployeesPanel extends JPanel {
         input.setPreferredSize(new Dimension(0, 32));
         box.add(input, BorderLayout.CENTER);
         return box;
+    }
+
+    private JPasswordField createRoundedPasswordField() {
+        JPasswordField field = new JPasswordField();
+        field.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        field.setPreferredSize(new Dimension(210, 32));
+        field.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(new Color(145, 145, 145), 1, true),
+                BorderFactory.createEmptyBorder(4, 10, 4, 10)));
+        return field;
     }
 
     private JTextField createRoundedField() {
