@@ -111,7 +111,7 @@ public class EmployeeDAO {
     }
 
     /** Creates an employee record and corresponding system_users login account. */
-    public String addEmployee(Employee emp, int employeePin) {
+    public String addEmployee(Employee emp, String employeePin) {
         LocalDate effectiveHireDate = (emp.getDateHired() != null) ? emp.getDateHired() : LocalDate.now();
         String employmentType = (emp.getEmploymentStatus() != null && !emp.getEmploymentStatus().isBlank())
                 ? emp.getEmploymentStatus()

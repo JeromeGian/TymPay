@@ -119,7 +119,7 @@ public class UserDAO {
             int employeeId,
             String username,
             String rawPassword,
-            int employeePin,
+            String employeePin,
             String userRole) throws SQLException {
 
         String sql = """
@@ -142,7 +142,9 @@ public class UserDAO {
                 : null;
 
         String pinHash =
-                PasswordUtil.hash(String.valueOf(employeePin));
+                (employeePin != null && !employeePin.isEmpty())
+                ? PasswordUtil.hash(employeePin)
+                : null;
 
         String role =
                 (userRole != null && !userRole.isEmpty())
@@ -167,7 +169,7 @@ public class UserDAO {
             int employeeId,
             String username,
             String rawPassword,
-            int employeePin,
+            String employeePin,
             String userRole) {
 
         try (Connection conn = DBConnection.getConnection()) {
@@ -185,6 +187,31 @@ public class UserDAO {
             e.printStackTrace();
             return false;
         }
+    }
+
+    // OLD int-PIN VERSIONS (kept so existing callers still compile).
+    // An int drops leading zeros (0123 becomes 123), so new code should pass the PIN as a String.
+    public boolean addUser(
+            Connection conn,
+            int employeeId,
+            String username,
+            String rawPassword,
+            int employeePin,
+            String userRole) throws SQLException {
+
+        return addUser(conn, employeeId, username, rawPassword,
+                String.valueOf(employeePin), userRole);
+    }
+
+    public boolean addUser(
+            int employeeId,
+            String username,
+            String rawPassword,
+            int employeePin,
+            String userRole) {
+
+        return addUser(employeeId, username, rawPassword,
+                String.valueOf(employeePin), userRole);
     }
 
     // UPDATE PASSWORD

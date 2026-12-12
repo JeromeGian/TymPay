@@ -34,11 +34,13 @@ import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JPasswordField;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
@@ -46,6 +48,7 @@ import javax.swing.table.DefaultTableModel;
 import dao.EmployeeDAO;
 import model.Employee;
 import model.SystemConstants;
+import service.EmployeeService;
 
 /**
  * Manager Employees content panel. Manages the live employee directory,
@@ -68,6 +71,7 @@ public class ManagerEmployeesPanel extends JPanel {
             DateTimeFormatter.ofPattern("MM/dd/yyyy", Locale.ENGLISH);
 
     private final EmployeeDAO employeeDAO = new EmployeeDAO();
+    private final EmployeeService employeeService = new EmployeeService();
     private final Runnable onDataChanged;
 
     private final CardLayout subLayout = new CardLayout();
@@ -101,6 +105,8 @@ public class ManagerEmployeesPanel extends JPanel {
     private JTextField txtAddBasicSalary;
     private JTextField txtAddDepartment;
     private JComboBox<String> cmbAddEmploymentType;
+    private JPasswordField txtAddPin;
+    private JPasswordField txtAddConfirmPin;
 
     // Edit Employee form fields
     private Employee editingEmployee;
@@ -575,9 +581,8 @@ public class ManagerEmployeesPanel extends JPanel {
         employeeDetailPanel.add(fieldsWrapper, BorderLayout.CENTER);
 
         // Bottom Action Buttons (Unclipped 50/50 split)
-        JPanel actionBar = new JPanel(new GridLayout(1, 2, 10, 0));
-        actionBar.setOpaque(false);
-        actionBar.setBorder(BorderFactory.createEmptyBorder(12, 0, 0, 0));
+        JPanel buttonRow = new JPanel(new GridLayout(1, 2, 10, 0));
+        buttonRow.setOpaque(false);
 
         ManagerDashboardPanel.RoundedButton btnDelete =
                 new ManagerDashboardPanel.RoundedButton(
@@ -586,7 +591,7 @@ public class ManagerEmployeesPanel extends JPanel {
         btnDelete.setMargin(new Insets(0, 8, 0, 8));
         btnDelete.setPreferredSize(new Dimension(0, 32));
         btnDelete.addActionListener(e -> handleDisableOrDeleteEmployee(selectedEmployee));
-        actionBar.add(btnDelete);
+        buttonRow.add(btnDelete);
 
         ManagerDashboardPanel.RoundedButton btnEdit =
                 new ManagerDashboardPanel.RoundedButton(
@@ -595,7 +600,23 @@ public class ManagerEmployeesPanel extends JPanel {
         btnEdit.setMargin(new Insets(0, 8, 0, 8));
         btnEdit.setPreferredSize(new Dimension(0, 32));
         btnEdit.addActionListener(e -> openEditEmployeeForm(selectedEmployee));
-        actionBar.add(btnEdit);
+        buttonRow.add(btnEdit);
+
+        ManagerDashboardPanel.RoundedButton btnChangePin =
+                new ManagerDashboardPanel.RoundedButton(
+                        "Change PIN", ManagerDashboardPanel.NAVY_LIGHT, Color.WHITE, 14);
+        btnChangePin.setFont(new Font("SansSerif", Font.BOLD, 12));
+        btnChangePin.setMargin(new Insets(0, 8, 0, 8));
+        btnChangePin.setPreferredSize(new Dimension(0, 32));
+        btnChangePin.addActionListener(e -> new ChangePinDialog(
+                SwingUtilities.getWindowAncestor(this),
+                selectedEmployee.getEmployeeId(), fullName).setVisible(true));
+
+        JPanel actionBar = new JPanel(new BorderLayout(0, 8));
+        actionBar.setOpaque(false);
+        actionBar.setBorder(BorderFactory.createEmptyBorder(12, 0, 0, 0));
+        actionBar.add(btnChangePin, BorderLayout.NORTH);
+        actionBar.add(buttonRow, BorderLayout.CENTER);
 
         employeeDetailPanel.add(actionBar, BorderLayout.SOUTH);
 
@@ -646,8 +667,12 @@ public class ManagerEmployeesPanel extends JPanel {
 
         RoundedPanel card = createBorderedCard(18, Color.WHITE, ManagerDashboardPanel.NAVY_DARK);
         card.setLayout(new GridBagLayout());
-        card.setBorder(BorderFactory.createEmptyBorder(20, 24, 20, 24));
-        card.setPreferredSize(new Dimension(560, 490));
+        card.setBorder(BorderFactory.createEmptyBorder(20, 24, 22, 24));
+        card.setPreferredSize(new Dimension(560, 525));
+        
+        Dimension cardSize = new Dimension(560, 525);
+        card.setPreferredSize(cardSize);
+        card.setMinimumSize(cardSize);
 
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.fill = GridBagConstraints.HORIZONTAL;
@@ -693,79 +718,93 @@ public class ManagerEmployeesPanel extends JPanel {
         gbc.insets = new Insets(14, 6, 4, 6);
         card.add(sectionTitle("Employment details"), gbc);
 
-        gbc.insets = new Insets(4, 6, 4, 6);
-        gbc.gridwidth = 1;
-        gbc.gridy = 5;
-        gbc.gridx = 0;
+        // Employment details: 3 columns so the PIN row fits without making the card taller
+        JPanel employmentGrid = new JPanel(new GridLayout(0, 3, 12, 8));
+        employmentGrid.setOpaque(false);
+
         txtAddEmpCode = createRoundedField();
         txtAddEmpCode.setToolTipText("Leave blank to auto-generate (e.g., EMP-2603)");
-        card.add(labeledField("Employee ID", txtAddEmpCode), gbc);
+        employmentGrid.add(labeledField("Employee ID", txtAddEmpCode));
 
-        gbc.gridx = 1;
         txtAddDateHired = createRoundedField();
         txtAddDateHired.setToolTipText("MM/DD/YYYY or YYYY-MM-DD");
-        card.add(labeledField("Date hired *", txtAddDateHired), gbc);
+        employmentGrid.add(labeledField("Date hired *", txtAddDateHired));
 
-        gbc.gridy = 6;
-        gbc.gridx = 0;
-        txtAddPosition = createRoundedField();
-        card.add(labeledField("Position *", txtAddPosition), gbc);
-
-        gbc.gridx = 1;
-        txtAddBasicSalary = createRoundedField();
-        card.add(labeledField("Basic salary *", txtAddBasicSalary), gbc);
-
-        gbc.gridy = 7;
-        gbc.gridx = 0;
-        txtAddDepartment = createRoundedField();
-        card.add(labeledField("Department", txtAddDepartment), gbc);
-
-        gbc.gridx = 1;
         cmbAddEmploymentType = new JComboBox<>(new String[] {
                 SystemConstants.EMPLOYMENT_REGULAR,
                 SystemConstants.EMPLOYMENT_CONTRACTUAL
         });
         cmbAddEmploymentType.setFont(new Font("SansSerif", Font.PLAIN, 12));
         cmbAddEmploymentType.setBackground(Color.WHITE);
-        card.add(labeledField("Employment type", cmbAddEmploymentType), gbc);
+        employmentGrid.add(labeledField("Employment type", cmbAddEmploymentType));
+
+        txtAddPosition = createRoundedField();
+        employmentGrid.add(labeledField("Position *", txtAddPosition));
+
+        txtAddDepartment = createRoundedField();
+        employmentGrid.add(labeledField("Department", txtAddDepartment));
+
+        txtAddBasicSalary = createRoundedField();
+        employmentGrid.add(labeledField("Basic salary *", txtAddBasicSalary));
+
+        txtAddPin = createPinField();
+        employmentGrid.add(labeledField("PIN *", txtAddPin));
+
+        txtAddConfirmPin = createPinField();
+        employmentGrid.add(labeledField("Confirm PIN *", txtAddConfirmPin));
+
+        gbc.insets = new Insets(4, 6, 4, 6);
+        gbc.gridwidth = 2;
+        gbc.gridy = 5;
+        gbc.gridx = 0;
+        card.add(employmentGrid, gbc);
 
         // Footer Buttons
         gbc.gridy = 8;
         gbc.gridx = 0;
         gbc.gridwidth = 2;
-        gbc.insets = new Insets(16, 6, 0, 6);
+        gbc.insets = new Insets(18, 6, 4, 6);
 
-        JPanel btnRow = new JPanel(new BorderLayout());
+        JPanel btnRow = new JPanel();
+        btnRow.setLayout(new BoxLayout(btnRow, BoxLayout.X_AXIS));
         btnRow.setOpaque(false);
 
+        Dimension backSize = new Dimension(92, 36);
         ManagerDashboardPanel.RoundedButton btnBack =
                 new ManagerDashboardPanel.RoundedButton("Back", ManagerDashboardPanel.NAVY_DARK, Color.WHITE, 14);
         btnBack.setFont(new Font("SansSerif", Font.BOLD, 12));
-        btnBack.setMargin(new Insets(0, 14, 0, 14));
-        btnBack.setPreferredSize(new Dimension(86, 34));
+        btnBack.setPreferredSize(backSize);
+        btnBack.setMinimumSize(backSize);
+        btnBack.setMaximumSize(backSize);
         btnBack.addActionListener(e -> subLayout.show(subHost, CARD_LIST));
-        btnRow.add(btnBack, BorderLayout.WEST);
+        btnRow.add(btnBack);
+
+        btnRow.add(Box.createHorizontalGlue());
 
         JPanel rightBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         rightBtns.setOpaque(false);
 
+        Dimension resetSize = new Dimension(92, 36);
         ManagerDashboardPanel.RoundedButton btnReset =
                 new ManagerDashboardPanel.RoundedButton("Reset", ManagerDashboardPanel.RED, Color.WHITE, 14);
         btnReset.setFont(new Font("SansSerif", Font.BOLD, 12));
-        btnReset.setMargin(new Insets(0, 14, 0, 14));
-        btnReset.setPreferredSize(new Dimension(86, 34));
+        btnReset.setPreferredSize(resetSize);
+        btnReset.setMinimumSize(resetSize);
+        btnReset.setMaximumSize(resetSize);
         btnReset.addActionListener(e -> resetAddEmployeeForm());
         rightBtns.add(btnReset);
 
+        Dimension saveSize = new Dimension(145, 36);
         ManagerDashboardPanel.RoundedButton btnSave =
                 new ManagerDashboardPanel.RoundedButton("Save employee", ManagerDashboardPanel.GREEN_BTN, Color.WHITE, 14);
         btnSave.setFont(new Font("SansSerif", Font.BOLD, 12));
-        btnSave.setMargin(new Insets(0, 14, 0, 14));
-        btnSave.setPreferredSize(new Dimension(132, 34));
+        btnSave.setPreferredSize(saveSize);
+        btnSave.setMinimumSize(saveSize);
+        btnSave.setMaximumSize(saveSize);
         btnSave.addActionListener(e -> handleSaveNewEmployee());
         rightBtns.add(btnSave);
 
-        btnRow.add(rightBtns, BorderLayout.EAST);
+        btnRow.add(rightBtns);
         card.add(btnRow, gbc);
 
         JPanel centerWrap = new JPanel(new GridBagLayout());
@@ -794,6 +833,8 @@ public class ManagerEmployeesPanel extends JPanel {
         txtAddBasicSalary.setText("");
         txtAddDepartment.setText("");
         cmbAddEmploymentType.setSelectedIndex(0);
+        txtAddPin.setText("");
+        txtAddConfirmPin.setText("");
     }
 
     private void handleSaveNewEmployee() {
@@ -846,6 +887,13 @@ public class ManagerEmployeesPanel extends JPanel {
             return;
         }
 
+        String pin = new String(txtAddPin.getPassword());
+        String pinError = employeeService.validatePin(pin, new String(txtAddConfirmPin.getPassword()));
+        if (pinError != null) {
+            JOptionPane.showMessageDialog(this, pinError, "Invalid PIN", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
         Employee newEmp = new Employee();
         newEmp.setEmployeeCode(empCode);
         newEmp.setFirstName(firstName);
@@ -860,8 +908,7 @@ public class ManagerEmployeesPanel extends JPanel {
         newEmp.setEmployeeStatus(SystemConstants.ACCOUNT_ACTIVE);
         newEmp.setBasicSalary(basicSalary);
 
-        int defaultPin = 1234;
-        String generatedUsername = employeeDAO.addEmployee(newEmp, defaultPin);
+        String generatedUsername = employeeDAO.addEmployee(newEmp, pin);
 
         if (generatedUsername != null) {
             loadEmployeesData();
@@ -872,7 +919,7 @@ public class ManagerEmployeesPanel extends JPanel {
                 onDataChanged.run();
             }
             JOptionPane.showMessageDialog(this,
-                    "Employee added successfully!\nUsername: " + generatedUsername + "\nDefault PIN: " + defaultPin,
+                    "Employee added successfully!\nUsername: " + generatedUsername,
                     "Employee Saved", JOptionPane.INFORMATION_MESSAGE);
             subLayout.show(subHost, CARD_LIST);
         } else {
@@ -898,8 +945,12 @@ public class ManagerEmployeesPanel extends JPanel {
 
         RoundedPanel card = createBorderedCard(18, Color.WHITE, ManagerDashboardPanel.NAVY_DARK);
         card.setLayout(new GridBagLayout());
-        card.setBorder(BorderFactory.createEmptyBorder(20, 24, 20, 24));
-        card.setPreferredSize(new Dimension(560, 490));
+        card.setBorder(BorderFactory.createEmptyBorder(20, 24, 22, 24));
+        card.setPreferredSize(new Dimension(560, 525));
+        
+        Dimension cardSize = new Dimension(560, 525);
+        card.setPreferredSize(cardSize);
+        card.setMinimumSize(cardSize);
 
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.fill = GridBagConstraints.HORIZONTAL;
@@ -978,45 +1029,55 @@ public class ManagerEmployeesPanel extends JPanel {
         });
         cmbEditEmploymentType.setFont(new Font("SansSerif", Font.PLAIN, 12));
         cmbEditEmploymentType.setBackground(Color.WHITE);
+        cmbEditEmploymentType.setPreferredSize(new Dimension(210, 32));
         card.add(labeledField("Employment type", cmbEditEmploymentType), gbc);
 
-        // Footer Buttons
+     // Footer Buttons
         gbc.gridy = 8;
         gbc.gridx = 0;
         gbc.gridwidth = 2;
-        gbc.insets = new Insets(16, 6, 0, 6);
+        gbc.insets = new Insets(18, 6, 4, 6);
 
-        JPanel btnRow = new JPanel(new BorderLayout());
+        JPanel btnRow = new JPanel();
+        btnRow.setLayout(new BoxLayout(btnRow, BoxLayout.X_AXIS));
         btnRow.setOpaque(false);
 
+        Dimension backSize = new Dimension(92, 36);
         ManagerDashboardPanel.RoundedButton btnBack =
                 new ManagerDashboardPanel.RoundedButton("Back", ManagerDashboardPanel.NAVY_DARK, Color.WHITE, 14);
         btnBack.setFont(new Font("SansSerif", Font.BOLD, 12));
-        btnBack.setMargin(new Insets(0, 14, 0, 14));
-        btnBack.setPreferredSize(new Dimension(86, 34));
+        btnBack.setPreferredSize(backSize);
+        btnBack.setMinimumSize(backSize);
+        btnBack.setMaximumSize(backSize);
         btnBack.addActionListener(e -> subLayout.show(subHost, CARD_LIST));
-        btnRow.add(btnBack, BorderLayout.WEST);
+        btnRow.add(btnBack);
+
+        btnRow.add(Box.createHorizontalGlue());
 
         JPanel rightBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         rightBtns.setOpaque(false);
 
+        Dimension disableSize = new Dimension(155, 36);
         ManagerDashboardPanel.RoundedButton btnDisable =
                 new ManagerDashboardPanel.RoundedButton("Disable employee", ManagerDashboardPanel.RED, Color.WHITE, 14);
         btnDisable.setFont(new Font("SansSerif", Font.BOLD, 12));
-        btnDisable.setMargin(new Insets(0, 12, 0, 12));
-        btnDisable.setPreferredSize(new Dimension(142, 34));
+        btnDisable.setPreferredSize(disableSize);
+        btnDisable.setMinimumSize(disableSize);
+        btnDisable.setMaximumSize(disableSize);
         btnDisable.addActionListener(e -> handleDisableOrDeleteEmployee(editingEmployee));
         rightBtns.add(btnDisable);
 
+        Dimension saveSize = new Dimension(145, 36);
         ManagerDashboardPanel.RoundedButton btnSave =
                 new ManagerDashboardPanel.RoundedButton("Save employee", ManagerDashboardPanel.GREEN_BTN, Color.WHITE, 14);
         btnSave.setFont(new Font("SansSerif", Font.BOLD, 12));
-        btnSave.setMargin(new Insets(0, 14, 0, 14));
-        btnSave.setPreferredSize(new Dimension(132, 34));
+        btnSave.setPreferredSize(saveSize);
+        btnSave.setMinimumSize(saveSize);
+        btnSave.setMaximumSize(saveSize);
         btnSave.addActionListener(e -> handleSaveEditedEmployee());
         rightBtns.add(btnSave);
 
-        btnRow.add(rightBtns, BorderLayout.EAST);
+        btnRow.add(rightBtns);
         card.add(btnRow, gbc);
 
         JPanel centerWrap = new JPanel(new GridBagLayout());
@@ -1202,6 +1263,18 @@ public class ManagerEmployeesPanel extends JPanel {
     private JTextField createRoundedField() {
         JTextField field = new JTextField();
         field.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        field.setPreferredSize(new Dimension(210, 32));
+        field.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(new Color(145, 145, 145), 1, true),
+                BorderFactory.createEmptyBorder(4, 10, 4, 10)));
+        return field;
+    }
+
+    private JPasswordField createPinField() {
+        JPasswordField field = new JPasswordField();
+        field.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        field.setPreferredSize(new Dimension(210, 32));
+        field.setToolTipText(EmployeeService.PIN_MIN_LENGTH + " to " + EmployeeService.PIN_MAX_LENGTH + " digits");
         field.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(new Color(145, 145, 145), 1, true),
                 BorderFactory.createEmptyBorder(4, 10, 4, 10)));
