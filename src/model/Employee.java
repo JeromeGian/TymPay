@@ -159,5 +159,18 @@ public class Employee {
 
         return firstName + middle + " " + lastName;
     }
+
+    public static class RegularEmployee extends Employee {
+
+        public RegularEmployee() {
+            setEmploymentStatus(SystemConstants.EMPLOYMENT_REGULAR);
+        }
+    }
+
+    public static class ContractualEmployee extends Employee {
+
+        public ContractualEmployee() {
+            setEmploymentStatus(SystemConstants.EMPLOYMENT_CONTRACTUAL);
+        }
+    }
 }
-// TODO: Create RegularEmployee and ContractualEmployee subclass
