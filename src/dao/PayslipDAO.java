@@ -1,6 +1,7 @@
 package dao;
 
 import db.DBConnection;
+import model.Payroll;
 import model.Payslip;
 
 import java.sql.*;
@@ -16,8 +17,9 @@ public class PayslipDAO {
                 "SELECT payslip_id FROM payslips WHERE payroll_id = ?";
 
         String insertSql =
-                "INSERT INTO payslips " +
-                "(payroll_id, payslip_number) VALUES (?, ?)";
+                "INSERT INTO payslips (payroll_id, payslip_number) " +
+                "SELECT payroll_id, ? FROM payroll " +
+                "WHERE payroll_id = ? AND payroll_status = ?";
 
         try (Connection conn = DBConnection.getConnection()) {
 
@@ -38,8 +40,9 @@ public class PayslipDAO {
             try (PreparedStatement stmt =
                          conn.prepareStatement(insertSql)) {
 
-                stmt.setInt(1, payrollId);
-                stmt.setString(2, number);
+                stmt.setString(1, number);
+                stmt.setInt(2, payrollId);
+                stmt.setString(3, Payroll.STATUS_RELEASED);
 
                 return stmt.executeUpdate() > 0;
             }

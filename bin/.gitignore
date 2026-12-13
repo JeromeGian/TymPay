@@ -1,1 +1,7 @@
 /bin/
+/dao/
+/db/
+/model/
+/service/
+/ui/
+/main/

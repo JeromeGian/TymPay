@@ -19,10 +19,13 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 
+import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.SwingConstants;
 import javax.swing.Timer;
 
@@ -31,8 +34,10 @@ import dao.LeaveBalanceDAO;
 import model.Attendance;
 import model.Employee;
 import model.LeaveBalance;
+import model.SystemConstants;
 import model.User;
 import service.AttendanceService;
+import service.AttendanceRules;
 
 /**
  * Employee portal dashboard. Keeps the sidebar visible and uses CardLayout
@@ -86,6 +91,8 @@ public class EmployeeDashboardPanel extends JPanel {
 
     // ONE ATTENDANCE BUTTON ONLY
     private CircleButton btnAttendance;
+    private Attendance todayAttendance;
+    private LocalDate attendanceLoadedDate;
 
     private Timer clockTimer;
 
@@ -364,6 +371,7 @@ public class EmployeeDashboardPanel extends JPanel {
 
     // ---------------- PAYSLIPS ----------------
 
+    /** Backward-compatible payslip hand-off for callers without a premium-pay value. */
     public void setPayslipData(
             LocalDate cutoffStart,
             LocalDate cutoffEnd,
@@ -375,19 +383,27 @@ public class EmployeeDashboardPanel extends JPanel {
             java.util.Map<String, java.math.BigDecimal> deductions,
             java.math.BigDecimal totalDeductions,
             java.math.BigDecimal netPay) {
+        setPayslipData(cutoffStart, cutoffEnd, workedDays, position, basicPay,
+                overtimePay, java.math.BigDecimal.ZERO, grossPay, deductions,
+                totalDeductions, netPay);
+    }
 
-        payslipPanel.setPayslipData(
-                cutoffStart,
-                cutoffEnd,
-                workedDays,
-                position,
-                basicPay,
-                overtimePay,
-                grossPay,
-                deductions,
-                totalDeductions,
-                netPay
-        );
+    public void setPayslipData(
+            LocalDate cutoffStart,
+            LocalDate cutoffEnd,
+            int workedDays,
+            String position,
+            java.math.BigDecimal basicPay,
+            java.math.BigDecimal overtimePay,
+            java.math.BigDecimal premiumPay,
+            java.math.BigDecimal grossPay,
+            java.util.Map<String, java.math.BigDecimal> deductions,
+            java.math.BigDecimal totalDeductions,
+            java.math.BigDecimal netPay) {
+
+        payslipPanel.setPayslipData(cutoffStart, cutoffEnd, workedDays, position,
+                basicPay, overtimePay, premiumPay, grossPay, deductions,
+                totalDeductions, netPay);
     }
 
     public void clearPayslip() {
@@ -515,7 +531,13 @@ public class EmployeeDashboardPanel extends JPanel {
         lblTimeInValue = infoBox(card, "Time in", "-", 17);
         lblTimeOutValue = infoBox(card, "Time out", "-", 148);
 
-        infoBox(card, "Shift", "8:00 - 5:00", 279);
+        infoBox(card, "Shift", getShiftDisplayText(), 279);
+    }
+
+    private String getShiftDisplayText() {
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
+        return LocalTime.parse(SystemConstants.SHIFT_START).format(formatter)
+                + " - " + LocalTime.parse(SystemConstants.SHIFT_END).format(formatter);
     }
 
     private JLabel infoBox(
@@ -559,11 +581,33 @@ public class EmployeeDashboardPanel extends JPanel {
 
     private void updateAttendanceButton(Attendance today) {
 
-        if (today == null || today.getTimeIn() == null) {
+        if (today != null
+                && SystemConstants.STATUS_ON_LEAVE.equalsIgnoreCase(today.getAttendanceStatus())) {
 
-            btnAttendance.setText("TIME IN");
-            btnAttendance.setButtonColor(GREEN);
-            btnAttendance.setEnabled(true);
+            btnAttendance.setText("ON LEAVE");
+            btnAttendance.setButtonColor(Color.GRAY);
+            btnAttendance.setEnabled(false);
+
+        } else if (today == null || today.getTimeIn() == null) {
+
+            LocalTime now = LocalTime.now();
+            boolean withinTimeInWindow = AttendanceRules.isTimeInAllowed(now);
+            if (withinTimeInWindow) {
+                btnAttendance.setText("TIME IN");
+                btnAttendance.setToolTipText("Time-in is available until 6:15 PM.");
+                btnAttendance.setButtonColor(GREEN);
+                btnAttendance.setEnabled(true);
+            } else if (now.isBefore(AttendanceRules.earliestAllowedTimeIn())) {
+                btnAttendance.setText("TIME IN AT 8:45");
+                btnAttendance.setToolTipText("Time-in opens at 8:45 AM.");
+                btnAttendance.setButtonColor(Color.GRAY);
+                btnAttendance.setEnabled(false);
+            } else {
+                btnAttendance.setText("TIME IN CLOSED");
+                btnAttendance.setToolTipText("The time-in window closed at 6:15 PM. It reopens at 8:45 AM tomorrow.");
+                btnAttendance.setButtonColor(Color.GRAY);
+                btnAttendance.setEnabled(false);
+            }
 
         } else if (today.getTimeOut() == null) {
 
@@ -598,6 +642,8 @@ public class EmployeeDashboardPanel extends JPanel {
                     attendanceService.getToday(
                             employee.getEmployeeId()
                     );
+            todayAttendance = today;
+            attendanceLoadedDate = LocalDate.now();
 
             if (today == null) {
 
@@ -670,10 +716,33 @@ public class EmployeeDashboardPanel extends JPanel {
                         employee.getEmployeeId()
                 );
 
+                if ("TOO_EARLY".equals(status)) {
+                    JOptionPane.showMessageDialog(this,
+                            "Time-in is available only from 8:45 AM through 6:15 PM. "
+                                    + "After the shift grace period ends, the next time-in window opens at 8:45 AM the following day.",
+                            "Time-in Outside Allowed Window", JOptionPane.INFORMATION_MESSAGE);
+                    return;
+                }
+                if ("TOO_LATE".equals(status)) {
+                    JOptionPane.showMessageDialog(this,
+                            "The time-in window closed at 6:15 PM. Please wait until 8:45 AM on the next workday.",
+                            "Time-in Window Closed", JOptionPane.INFORMATION_MESSAGE);
+                    return;
+                }
                 if (status == null) {
                     throw new Exception(
-                            "Time In was not saved. Please check your database."
+                            "Time In was not saved. You may already have an attendance record or the database may be unavailable."
                     );
+                }
+                if (SystemConstants.STATUS_ON_LEAVE.equalsIgnoreCase(status)) {
+                    loadTodayAttendance();
+                    JOptionPane.showMessageDialog(
+                            this,
+                            "You have approved leave recorded for today. Time-in is disabled.",
+                            "Approved Leave",
+                            JOptionPane.INFORMATION_MESSAGE
+                    );
+                    return;
                 }
 
                 loadTodayAttendance();
@@ -810,56 +879,80 @@ public class EmployeeDashboardPanel extends JPanel {
     // ---------------- LEAVE CARD ----------------
 
     private void initLeaveCard(JPanel panel) {
-
         RoundedPanel card = new RoundedPanel(16, Color.WHITE);
-        card.setBounds(440, 318, 355, 185);
+        card.setBounds(440, 318, 355, 245);
         panel.add(card);
 
-        JLabel lblTitle = new JLabel("Leave balance");
-
-        lblTitle.setFont(
-                new Font("SansSerif", Font.PLAIN, 14)
-        );
-
-        lblTitle.setBounds(14, 10, 300, 22);
+        JLabel lblTitle = new JLabel("Leave balances & applicable entitlements");
+        lblTitle.setFont(new Font("SansSerif", Font.BOLD, 13));
+        lblTitle.setBounds(14, 10, 325, 22);
         card.add(lblTitle);
 
-        List<LeaveBalance> balances =
-                employee == null
-                        ? java.util.Collections.emptyList()
-                        : new LeaveBalanceDAO().findByEmployee(
-                                employee.getEmployeeId(),
-                                LocalDate.now().getYear()
-                        );
+        List<LeaveBalance> balances = employee == null
+                ? java.util.Collections.emptyList()
+                : new LeaveBalanceDAO().findByEmployee(
+                        employee.getEmployeeId(), LocalDate.now().getYear());
 
-        String[] names = {
-                "Vacation",
-                "Sick",
-                "Emergency",
-                "Maternity"
-        };
+        JPanel rows = new JPanel();
+        rows.setLayout(new BoxLayout(rows, BoxLayout.Y_AXIS));
+        rows.setOpaque(false);
 
-        int y = 42;
-
-        for (String name : names) {
-
-            String value = "—";
-
+        if (balances.isEmpty()) {
+            JLabel empty = new JLabel("No leave balances available. Contact the Manager.");
+            empty.setFont(new Font("SansSerif", Font.PLAIN, 11));
+            empty.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+            rows.add(empty);
+        } else {
             for (LeaveBalance balance : balances) {
+                JPanel row = new JPanel(new BorderLayout(8, 0));
+                row.setOpaque(false);
+                row.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(232, 235, 238)),
+                        BorderFactory.createEmptyBorder(5, 7, 5, 7)));
 
-                if (balance.getLeaveName() != null &&
-                        balance.getLeaveName().startsWith(name)) {
-
-                    value = (int) balance.getRemainingLeaveCredits()
-                            + " days";
-
-                    break;
+                String period = balance.getLeavePeriod();
+                String label = balance.getLeaveName() == null ? "Leave" : balance.getLeaveName();
+                if ("Per Event".equalsIgnoreCase(period)) {
+                    label += " (per event)";
                 }
-            }
 
-            addRow(card, name, value, y);
-            y += 32;
+                JLabel name = new JLabel(label);
+                name.setFont(new Font("SansSerif", Font.PLAIN, 11));
+                name.setForeground(new Color(45, 50, 55));
+
+                String value;
+                if ("Per Event".equalsIgnoreCase(period)) {
+                    value = "Up to " + formatLeaveDays(balance.getTotalLeaveCredits()) + " days/event";
+                } else {
+                    value = formatLeaveDays(balance.getRemainingLeaveCredits()) + " / "
+                            + formatLeaveDays(balance.getTotalLeaveCredits()) + " days";
+                }
+                JLabel amount = new JLabel(value, SwingConstants.RIGHT);
+                amount.setFont(new Font("SansSerif", Font.BOLD, 11));
+                amount.setForeground(new Color(32, 78, 52));
+
+                row.add(name, BorderLayout.CENTER);
+                row.add(amount, BorderLayout.EAST);
+                rows.add(row);
+            }
         }
+
+        JScrollPane scroll = new JScrollPane(rows);
+        scroll.setBounds(10, 38, 335, 197);
+        scroll.setBorder(null);
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+        scroll.getVerticalScrollBar().setUnitIncrement(14);
+        card.add(scroll);
+    }
+
+    private String formatLeaveDays(double days) {
+        if (Math.abs(days - Math.rint(days)) < 0.005) {
+            return String.format(Locale.ENGLISH, "%.0f", days);
+        }
+        return String.format(Locale.ENGLISH, "%.2f", days);
     }
 
     private void addRow(
@@ -926,7 +1019,12 @@ public class EmployeeDashboardPanel extends JPanel {
     private void updateClock() {
 
         if (lblClock != null) {
-
+            LocalDate today = LocalDate.now();
+            if (attendanceLoadedDate == null || !attendanceLoadedDate.equals(today)) {
+                loadTodayAttendance();
+            } else {
+                updateAttendanceButton(todayAttendance);
+            }
             lblClock.setText(
                     LocalDateTime.now().format(
                             DateTimeFormatter.ofPattern("HH:mm:ss")

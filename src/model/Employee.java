@@ -10,14 +10,16 @@ public class Employee {
 
     //------------------ Personal Info ------------------
     private String firstName;
-    private String middleName;
     private String lastName;
+    private String sex; // Male or Female, as selected in the employee form
     private LocalDate dateOfBirth;
     private String contactNumber;
     private String homeAddress;
 
     //------------------ Employment Info ------------------
     private LocalDate dateHired;
+    private LocalDate contractStartDate;
+    private LocalDate contractEndDate;
     private String position;
     private String department;
     private String employmentStatus;
@@ -54,20 +56,20 @@ public class Employee {
         this.firstName = firstName;
     }
 
-    public String getMiddleName() {
-        return middleName;
-    }
-
-    public void setMiddleName(String middleName) {
-        this.middleName = middleName;
-    }
-
     public String getLastName() {
         return lastName;
     }
 
     public void setLastName(String lastName) {
         this.lastName = lastName;
+    }
+
+    public String getSex() {
+        return sex;
+    }
+
+    public void setSex(String sex) {
+        this.sex = sex;
     }
 
     public LocalDate getDateOfBirth() {
@@ -101,6 +103,22 @@ public class Employee {
 
     public void setDateHired(LocalDate dateHired) {
         this.dateHired = dateHired;
+    }
+
+    public LocalDate getContractStartDate() {
+        return contractStartDate;
+    }
+
+    public void setContractStartDate(LocalDate contractStartDate) {
+        this.contractStartDate = contractStartDate;
+    }
+
+    public LocalDate getContractEndDate() {
+        return contractEndDate;
+    }
+
+    public void setContractEndDate(LocalDate contractEndDate) {
+        this.contractEndDate = contractEndDate;
     }
 
     public String getPosition() {
@@ -153,11 +171,9 @@ public class Employee {
 
     //------------------ Full Name ------------------
     public String getFullName() {
-        String middle = (middleName == null || middleName.trim().isEmpty())
-                ? ""
-                : " " + middleName;
-
-        return firstName + middle + " " + lastName;
+        String first = firstName == null ? "" : firstName.trim();
+        String last = lastName == null ? "" : lastName.trim();
+        return (first + " " + last).trim();
     }
 
     public static class RegularEmployee extends Employee {

@@ -8,6 +8,7 @@ import model.Payroll;
 import model.Payslip;
 import model.User;
 import service.PayrollService;
+import service.AttendanceService;
 
 import javax.swing.*;
 import java.awt.*;
@@ -20,7 +21,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class PayrollProcessingPanel extends JPanel {
 
@@ -439,6 +442,7 @@ public class PayrollProcessingPanel extends JPanel {
             y = addSectionLabel("Earnings", y);
             y = addAmountRow("Basic pay", p.getBasicPay(), y, true, false);
             y = addAmountRow("Overtime pay", p.getOvertimePay(), y, true, false);
+            y = addAmountRow("Holiday / rest-day premium", p.getPremiumPay(), y, true, false);
             y = addDivider(y);
             y = addAmountRow("Gross pay", p.getGrossPay(), y, false, true);
 
@@ -447,8 +451,8 @@ public class PayrollProcessingPanel extends JPanel {
             y = addAmountRow("SSS", p.getSssContribution(), y, true, false);
             y = addAmountRow("PhilHealth", p.getPhilhealthContribution(), y, true, false);
             y = addAmountRow("Pag-IBIG", p.getPagibigContribution(), y, true, false);
-            y = addAmountRow("Withholding tax", p.getWithholdingTax(), y, true, false);
-            y = addAmountRow("Late and absences", p.getLateAbsenceDeduction(), y, true, false);
+            y = addAmountRow("Withholding tax (estimate)", p.getWithholdingTax(), y, true, false);
+            y = addAmountRow("Attendance deductions", p.getLateAbsenceDeduction(), y, true, false);
             y = addDivider(y);
 
             addAmountRow("Total deductions",
@@ -503,33 +507,43 @@ public class PayrollProcessingPanel extends JPanel {
     // LOAD PAYROLL FROM MYSQL
 
     private void loadPayrollData() {
+        // Reconcile completed attendance days before payroll reads attendance totals.
+        new AttendanceService().runScheduledMaintenance();
         payrolls.clear();
         selectedPayroll = null;
 
         try {
-            List<Payroll> saved = payrollService.getPayrollByPeriod(
-                    periodStart, periodEnd);
+            List<Payroll> saved = payrollService.getPayrollByPeriod(periodStart, periodEnd);
+            Set<Integer> employeeIdsAlreadyLoaded = new HashSet<>();
 
-            if (saved != null && !saved.isEmpty()) {
-                payrolls.addAll(saved);
-            } else {
-                List<Employee> employees = employeeDAO.getAllEmployees();
+            // Keep every saved record, including records for employees who may
+            // have become inactive after this payroll period.
+            if (saved != null) {
+                for (Payroll payroll : saved) {
+                    payrolls.add(payroll);
+                    employeeIdsAlreadyLoaded.add(payroll.getEmployeeId());
+                }
+            }
 
-                for (Employee emp : employees) {
-                    Payroll payroll = payrollService.generateDraft(
-                            emp.getEmployeeId(),
-                            periodStart,
-                            periodEnd,
-                            getProcessedBy()
-                    );
+            // Complete partially-saved payroll periods by generating only the
+            // missing active employees. Existing saved Draft/Released rows are
+            // never recalculated automatically.
+            List<Employee> employees = employeeDAO.getEmployeesForPayroll(periodStart, periodEnd);
+            for (Employee emp : employees) {
+                if (employeeIdsAlreadyLoaded.contains(emp.getEmployeeId())) {
+                    continue;
+                }
 
+                Payroll payroll = payrollService.generateDraft(
+                        emp.getEmployeeId(), periodStart, periodEnd, getProcessedBy());
+
+                // A contractual employee whose contract does not overlap this
+                // cutoff is intentionally excluded from this payroll period.
+                if (payroll != null) {
                     payroll.setEmployeeName(emp.getFullName());
                     payroll.setPosition(emp.getPosition());
-                    payroll.setPayPeriodStart(periodStart);
-                    payroll.setPayPeriodEnd(periodEnd);
-                    payroll.setPayrollStatus(Payroll.STATUS_DRAFT);
-
                     payrolls.add(payroll);
+                    employeeIdsAlreadyLoaded.add(emp.getEmployeeId());
                 }
             }
 
@@ -538,16 +552,22 @@ public class PayrollProcessingPanel extends JPanel {
             }
 
             currentStep = 3;
-            btnFinalize.setEnabled(!payrolls.isEmpty());
+            boolean hasUnreleasedPayroll = payrolls.stream()
+                    .anyMatch(p -> !Payroll.STATUS_RELEASED.equals(p.getPayrollStatus()));
+            boolean periodCompleted = periodEnd.isBefore(LocalDate.now());
+            boolean inReleaseWindow = payrollService.isFinalizationWindow(periodStart, LocalDate.now());
+            btnFinalize.setEnabled(hasUnreleasedPayroll && periodCompleted && inReleaseWindow);
+            btnFinalize.setToolTipText(!periodCompleted
+                    ? "Payroll can only be finalized after the selected period ends."
+                    : !inReleaseWindow ? payrollService.finalizationWindowLabel(periodStart) : null);
             btnChangePeriod.setEnabled(true);
 
             refreshAll();
 
             if (payrolls.isEmpty()) {
                 JOptionPane.showMessageDialog(this,
-                        "No active employees were found.\n"
-                        + "Check the employee_status values in your employees table.",
-                        "No Employees",
+                        "No eligible active employees were found for this payroll period.",
+                        "No Eligible Employees",
                         JOptionPane.INFORMATION_MESSAGE);
             }
 
@@ -570,46 +590,33 @@ public class PayrollProcessingPanel extends JPanel {
     // CHANGE PERIOD
 
     private void changePeriod() {
-        String startText = JOptionPane.showInputDialog(
-                this,
-                "New period start date (MM/DD/YYYY):",
-                periodStart.format(INPUT_DATE));
-
-        if (startText == null) {
-            return;
+        List<LocalDate[]> periods = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        LocalDate currentMonth = LocalDate.now().withDayOfMonth(1);
+        for (int monthOffset = 0; monthOffset <= 11; monthOffset++) {
+            LocalDate month = currentMonth.minusMonths(monthOffset);
+            LocalDate firstStart = month.withDayOfMonth(1);
+            LocalDate firstEnd = month.withDayOfMonth(15);
+            LocalDate secondStart = month.withDayOfMonth(16);
+            LocalDate secondEnd = month.withDayOfMonth(month.lengthOfMonth());
+            periods.add(new LocalDate[]{secondStart, secondEnd});
+            labels.add(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")) + " — 16th–" + month.lengthOfMonth());
+            periods.add(new LocalDate[]{firstStart, firstEnd});
+            labels.add(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")) + " — 1st–15th");
         }
-
-        String endText = JOptionPane.showInputDialog(
-                this,
-                "New period end date (MM/DD/YYYY):",
-                periodEnd.format(INPUT_DATE));
-
-        if (endText == null) {
-            return;
-        }
-
-        try {
-            LocalDate newStart = LocalDate.parse(
-                    startText.trim(), INPUT_DATE);
-
-            LocalDate newEnd = LocalDate.parse(
-                    endText.trim(), INPUT_DATE);
-
-            if (newEnd.isBefore(newStart)) {
-                showValidationError(
-                        "The period end date cannot be earlier than the start date.");
-                return;
-            }
-
-            periodStart = newStart;
-            periodEnd = newEnd;
-
-            loadPayrollData();
-
-        } catch (Exception ex) {
-            showValidationError(
-                    "Invalid date. Use MM/DD/YYYY.\nExample: 12/15/2026.");
-        }
+        String[] choices = labels.toArray(new String[0]);
+        String currentLabel = periodStart.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
+                + (periodStart.getDayOfMonth() == 1 ? " — 1st–15th" : " — 16th–" + periodEnd.getDayOfMonth());
+        String selected = (String) JOptionPane.showInputDialog(this,
+                "Select a fixed semi-monthly payroll coverage period:",
+                "Change Payroll Period", JOptionPane.QUESTION_MESSAGE,
+                null, choices, labels.contains(currentLabel) ? currentLabel : choices[0]);
+        if (selected == null) return;
+        int index = labels.indexOf(selected);
+        if (index < 0) return;
+        periodStart = periods.get(index)[0];
+        periodEnd = periods.get(index)[1];
+        loadPayrollData();
     }
 
     // FINALIZE PAYROLL
@@ -619,14 +626,27 @@ public class PayrollProcessingPanel extends JPanel {
             showValidationError("There are no payroll records to finalize.");
             return;
         }
+        if (!periodEnd.isBefore(LocalDate.now())) {
+            showValidationError("This payroll period has not fully ended. Finalization is available after "
+                    + periodEnd.format(LONG_DATE) + ".");
+            return;
+        }
+        if (!payrollService.isFinalizationWindow(periodStart, LocalDate.now())) {
+            showValidationError(payrollService.finalizationWindowLabel(periodStart));
+            return;
+        }
+        if (getProcessedBy() <= 0) {
+            showValidationError("Your Payroll Clerk account could not be verified. Please log in again.");
+            return;
+        }
 
         int choice = JOptionPane.showConfirmDialog(
                 this,
                 "Finalize payroll for "
                 + periodStart.format(DateTimeFormatter.ofPattern("MMMM d"))
                 + " – " + periodEnd.format(LONG_DATE)
-                + "?\n\nThis will save payroll records, finalize them, "
-                + "and create payslip records.",
+                + "?\n\nAll payroll rows and payslip records will be released together. "
+                + "If any row fails, the entire batch will be rolled back.",
                 "Confirm Payroll Finalization",
                 JOptionPane.YES_NO_OPTION,
                 JOptionPane.WARNING_MESSAGE);
@@ -638,53 +658,18 @@ public class PayrollProcessingPanel extends JPanel {
         btnFinalize.setEnabled(false);
         btnChangePeriod.setEnabled(false);
 
-        int savedCount = 0;
-        int finalizedCount = 0;
-        int payslipCount = 0;
-
         try {
-            for (Payroll payroll : payrolls) {
-
-                if (payroll.getPayrollId() <= 0) {
-                    boolean savedOk = payrollService.saveDraft(payroll);
-
-                    if (!savedOk || payroll.getPayrollId() <= 0) {
-                        throw new Exception(
-                                "Could not save payroll for "
-                                + payroll.getEmployeeName()
-                                + ". Check for an existing payroll record.");
-                    }
-
-                    savedCount++;
-                }
-
-                String status = payroll.getPayrollStatus();
-
-                if (!Payroll.STATUS_FINALIZED.equalsIgnoreCase(status)) {
-                    if (!payrollService.releasePayroll(payroll.getPayrollId())) {
-                        throw new Exception(
-                                "Unable to finalize payroll ID "
-                                + payroll.getPayrollId());
-                    }
-
-                    payroll.setPayrollStatus(Payroll.STATUS_FINALIZED);
-                    payroll.setDateProcessed(LocalDateTime.now());
-                    finalizedCount++;
-                }
-
-                payslipDAO.generatePayslipRecord(payroll.getPayrollId());
-                payslipCount++;
-            }
+            int releasedCount = payrollService.finalizePayrollBatch(payrolls, getProcessedBy());
 
             currentStep = 4;
             refreshAll();
 
             JOptionPane.showMessageDialog(
                     this,
-                    "Payroll finalization completed.\n\n"
-                    + "New payroll records saved: " + savedCount + "\n"
-                    + "Payrolls finalized: " + finalizedCount + "\n"
-                    + "Payslip records checked: " + payslipCount,
+                    "Payroll batch finalization completed successfully.\n\n"
+                    + "Newly released payrolls: " + releasedCount + "\n"
+                    + "Payroll records in batch: " + payrolls.size() + "\n"
+                    + "Payslip records verified: " + payrolls.size(),
                     "Payroll Finalized",
                     JOptionPane.INFORMATION_MESSAGE);
 
@@ -692,10 +677,9 @@ public class PayrollProcessingPanel extends JPanel {
 
         } catch (Exception ex) {
             showDatabaseError(
-                    "Payroll finalization stopped. Some Draft records may already have been saved. "
-                    + "Refresh and review the records before continuing.",
+                    "Payroll finalization failed. No changes from this batch were committed. "
+                    + "Review the error and refresh before trying again.",
                     ex);
-
             loadPayrollData();
         }
     }

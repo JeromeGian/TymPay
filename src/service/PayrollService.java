@@ -1,270 +1,424 @@
 package service;
 
 import dao.PayrollDAO;
+import model.Employee;
+import model.AttendancePayrollSummary;
 import model.Payroll;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.SQLException;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 
+/**
+ * Payroll calculations for the TymPay semi-monthly prototype.
+ * Statutory and overtime calculations are configurable approximations; see
+ * README_PHASE1_STEP5.md for scope and limitations before real-world use.
+ */
 public class PayrollService {
 
     private static final BigDecimal TWO = new BigDecimal("2");
-    private static final BigDecimal HUNDRED = new BigDecimal("100");
+    private static final BigDecimal SIXTY = new BigDecimal("60");
 
-    // 2026 PhilHealth: 5% total (2.5% employee share), ₱10,000 floor, ₱100,000 ceiling
+    // Employee shares based on the currently published 2026 schedules.
     private static final BigDecimal PHILHEALTH_EMPLOYEE_RATE = new BigDecimal("0.025");
     private static final BigDecimal PHILHEALTH_MIN_MONTHLY_BASE = new BigDecimal("10000.00");
     private static final BigDecimal PHILHEALTH_MAX_MONTHLY_BASE = new BigDecimal("100000.00");
 
-    // 2026 Pag-IBIG: 1% up to ₱1,500, 2% above ₱1,500, capped at ₱10,000 MFS (₱200/mo max EE)
     private static final BigDecimal PAGIBIG_LOW_THRESHOLD = new BigDecimal("1500.00");
     private static final BigDecimal PAGIBIG_MAX_FUND_SALARY = new BigDecimal("10000.00");
     private static final BigDecimal PAGIBIG_LOW_RATE = new BigDecimal("0.01");
     private static final BigDecimal PAGIBIG_STANDARD_RATE = new BigDecimal("0.02");
 
-    // 2026 SSS: 5% employee share of Monthly Salary Credit (MSC), ₱5,000 floor to ₱35,000 ceiling
     private static final BigDecimal SSS_EMPLOYEE_RATE = new BigDecimal("0.05");
     private static final BigDecimal SSS_MIN_MSC = new BigDecimal("5000.00");
     private static final BigDecimal SSS_MAX_MSC = new BigDecimal("35000.00");
     private static final BigDecimal SSS_BRACKET_STEP = new BigDecimal("500.00");
 
+
     private final PayrollDAO payrollDAO = new PayrollDAO();
 
+    /**
+     * Builds a payroll draft only for an employee who is employed for at least
+     * one scheduled weekday in the selected semi-monthly cutoff.
+     */
     public Payroll generateDraft(
             int employeeId,
             LocalDate payPeriodStart,
             LocalDate payPeriodEnd,
             int processedBy) throws SQLException {
 
-        if (payPeriodStart == null || payPeriodEnd == null) {
-            throw new IllegalArgumentException("Please select a payroll period.");
+        validateSemiMonthlyPeriod(payPeriodStart, payPeriodEnd);
+        if (employeeId <= 0) {
+            throw new IllegalArgumentException("A valid employee is required.");
+        }
+        if (processedBy <= 0) {
+            throw new IllegalArgumentException("An active Payroll Clerk account is required.");
         }
 
-        if (payPeriodEnd.isBefore(payPeriodStart)) {
-            throw new IllegalArgumentException("Invalid payroll period.");
+        Employee employee = payrollDAO.getEmployeeForPayroll(employeeId);
+        if (employee == null) {
+            throw new IllegalArgumentException("Employee or salary information was not found.");
         }
 
-        BigDecimal monthlySalary = payrollDAO.getMonthlyBasicSalary(employeeId);
-        if (monthlySalary == null) {
-            throw new IllegalArgumentException(
-                    "Active employee or basic salary was not found.");
+        BigDecimal monthlySalary = money(employee.getBasicSalary());
+        if (monthlySalary.signum() <= 0) {
+            throw new IllegalArgumentException("The employee's monthly basic salary must be greater than zero.");
         }
 
-        BigDecimal monthlyBasic = scaleMoney(monthlySalary);
-        BigDecimal semiMonthlyBasic = scaleMoney(monthlyBasic.divide(TWO, 4, RoundingMode.HALF_UP));
-
-        // Overtime hours can be fetched via payrollDAO.getTotalOvertimeHours(...),
-        // while monetary overtime pay awaits an approved hourly/overtime multiplier.
-        BigDecimal overtimePay = scaleMoney(BigDecimal.ZERO);
-
-        // Compute monthly statutory contributions from monthly basic salary,
-        // then split semi-monthly for a semi-monthly cutoff.
-        BigDecimal monthlySss = computeMonthlySssEmployeeShare(monthlyBasic);
-        BigDecimal monthlyPhilhealth = computeMonthlyPhilhealthEmployeeShare(monthlyBasic);
-        BigDecimal monthlyPagibig = computeMonthlyPagibigEmployeeShare(monthlyBasic);
-
-        BigDecimal sssSemiMonthly = scaleMoney(monthlySss.divide(TWO, 4, RoundingMode.HALF_UP));
-        BigDecimal philhealthSemiMonthly = scaleMoney(monthlyPhilhealth.divide(TWO, 4, RoundingMode.HALF_UP));
-        BigDecimal pagibigSemiMonthly = scaleMoney(monthlyPagibig.divide(TWO, 4, RoundingMode.HALF_UP));
-
-        // Late/absence deductions can be plugged in once attendance tardiness/undertime rules are added.
-        BigDecimal lateAbsenceDeduction = scaleMoney(BigDecimal.ZERO);
-
-        BigDecimal semiMonthlyGross = scaleMoney(semiMonthlyBasic.add(overtimePay));
-        BigDecimal nonTaxDeductions = scaleMoney(
-                sssSemiMonthly.add(philhealthSemiMonthly).add(pagibigSemiMonthly).add(lateAbsenceDeduction));
-        BigDecimal taxableSemiMonthlyIncome = semiMonthlyGross.subtract(nonTaxDeductions);
-        if (taxableSemiMonthlyIncome.compareTo(BigDecimal.ZERO) < 0) {
-            taxableSemiMonthlyIncome = BigDecimal.ZERO;
+        LocalDate employedStart = employee.getDateHired();
+        if (employedStart == null) {
+            throw new IllegalArgumentException("The employee's hire date is missing.");
+        }
+        if ("Contractual".equalsIgnoreCase(employee.getEmploymentStatus())) {
+            if (employee.getContractStartDate() == null || employee.getContractEndDate() == null) {
+                throw new IllegalArgumentException("The contractual employee is missing a contract start or end date.");
+            }
+            if (employee.getContractEndDate().isBefore(employee.getContractStartDate())) {
+                throw new IllegalArgumentException("The employee's contract date range is invalid.");
+            }
+            if (employee.getContractStartDate().isAfter(employedStart)) {
+                employedStart = employee.getContractStartDate();
+            }
         }
 
-        BigDecimal withholdingTaxSemiMonthly = computeSemiMonthlyWithholdingTax(taxableSemiMonthlyIncome);
+        LocalDate employedEnd = payPeriodEnd;
+        if ("Contractual".equalsIgnoreCase(employee.getEmploymentStatus())
+                && employee.getContractEndDate().isBefore(employedEnd)) {
+            employedEnd = employee.getContractEndDate();
+        }
+
+        LocalDate eligibleStart = payPeriodStart.isAfter(employedStart) ? payPeriodStart : employedStart;
+        LocalDate eligibleEnd = payPeriodEnd.isBefore(employedEnd) ? payPeriodEnd : employedEnd;
+
+        // No overlap between the employee's employment/contract and this cutoff.
+        // Avoid passing a reversed date range to the holiday calendar DAO.
+        if (eligibleStart.isAfter(eligibleEnd)) {
+            return null;
+        }
+
+        int cutoffWeekdays = payrollDAO.countScheduledWorkdays(payPeriodStart, payPeriodEnd);
+        int eligibleWeekdays = payrollDAO.countScheduledWorkdays(eligibleStart, eligibleEnd);
+        if (cutoffWeekdays == 0) {
+            throw new IllegalArgumentException("The selected payroll cutoff contains no scheduled weekdays.");
+        }
+        if (eligibleWeekdays == 0) {
+            return null;
+        }
+
+        BigDecimal eligibilityRatio = BigDecimal.valueOf(eligibleWeekdays)
+                .divide(BigDecimal.valueOf(cutoffWeekdays), 8, RoundingMode.HALF_UP);
+        BigDecimal halfMonthlySalary = monthlySalary.divide(TWO, 8, RoundingMode.HALF_UP);
+        BigDecimal dailyRate = computeDailyRate(monthlySalary);
+        BigDecimal hourlyRate = computeHourlyRate(monthlySalary);
+
+        BigDecimal basicPay = money(halfMonthlySalary.multiply(eligibilityRatio));
+        // The DAO includes prior, not-yet-paid attendance carryovers as well as
+        // this cutoff's attendance. Employment eligibility is still calculated
+        // only for the selected cutoff above.
+        AttendancePayrollSummary attendance = payrollDAO.getAttendancePayrollSummary(
+                employeeId, payPeriodStart, payPeriodEnd);
+
+        BigDecimal absenceDeduction = dailyRate.multiply(BigDecimal.valueOf(attendance.getAbsentDays()));
+        BigDecimal halfDayDeduction = dailyRate.multiply(BigDecimal.valueOf(attendance.getHalfDays()))
+                .divide(TWO, 8, RoundingMode.HALF_UP);
+        BigDecimal lateDeduction = hourlyRate
+                .multiply(BigDecimal.valueOf(attendance.getLateMinutes()))
+                .divide(SIXTY, 8, RoundingMode.HALF_UP);
+        BigDecimal undertimeDeduction = hourlyRate
+                .multiply(BigDecimal.valueOf(attendance.getUndertimeMinutes()))
+                .divide(SIXTY, 8, RoundingMode.HALF_UP);
+        BigDecimal lateAbsenceDeduction = money(absenceDeduction.add(halfDayDeduction)
+                .add(lateDeduction).add(undertimeDeduction));
+        // Never deduct more than the employee's basic pay for this cutoff.
+        if (lateAbsenceDeduction.compareTo(basicPay) > 0) {
+            lateAbsenceDeduction = basicPay;
+        }
+
+        BigDecimal overtimePay = money(attendance.getWeightedOvertimeHours().multiply(hourlyRate));
+        BigDecimal premiumPay = money(attendance.getPremiumWeightedHours().multiply(hourlyRate));
+
+        BigDecimal monthlySss = computeMonthlySssEmployeeShare(monthlySalary);
+        BigDecimal monthlyPhilhealth = computeMonthlyPhilhealthEmployeeShare(monthlySalary);
+        BigDecimal monthlyPagibig = computeMonthlyPagibigEmployeeShare(monthlySalary);
+
+        // Semi-monthly employee shares are prorated only for a partial employment/contract cutoff.
+        BigDecimal sssSemiMonthly = money(monthlySss.divide(TWO, 8, RoundingMode.HALF_UP)
+                .multiply(eligibilityRatio));
+        BigDecimal philhealthSemiMonthly = money(monthlyPhilhealth.divide(TWO, 8, RoundingMode.HALF_UP)
+                .multiply(eligibilityRatio));
+        BigDecimal pagibigSemiMonthly = money(monthlyPagibig.divide(TWO, 8, RoundingMode.HALF_UP)
+                .multiply(eligibilityRatio));
+
+        // BIR classifies basic salary as regular compensation and overtime/holiday
+        // premiums as supplementary compensation. Mandatory employee shares are
+        // excluded from taxable regular compensation. Attendance deductions reduce
+        // the actual regular pay for this cutoff.
+        BigDecimal taxableRegularCompensation = basicPay
+                .subtract(lateAbsenceDeduction)
+                .subtract(sssSemiMonthly)
+                .subtract(philhealthSemiMonthly)
+                .subtract(pagibigSemiMonthly)
+                .max(BigDecimal.ZERO);
+        BigDecimal taxableSupplementaryCompensation = overtimePay.add(premiumPay)
+                .max(BigDecimal.ZERO);
+        BigDecimal withholdingTax = computeSemiMonthlyWithholdingTax(
+                taxableRegularCompensation, taxableSupplementaryCompensation);
 
         Payroll payroll = new Payroll();
         payroll.setEmployeeId(employeeId);
+        payroll.setEmployeeName(employee.getFullName());
+        payroll.setPosition(employee.getPosition());
         payroll.setPayPeriodStart(payPeriodStart);
         payroll.setPayPeriodEnd(payPeriodEnd);
-        payroll.setBasicPay(semiMonthlyBasic);
+        payroll.setBasicPay(basicPay);
         payroll.setOvertimePay(overtimePay);
+        payroll.setPremiumPay(premiumPay);
         payroll.setSssContribution(sssSemiMonthly);
         payroll.setPhilhealthContribution(philhealthSemiMonthly);
         payroll.setPagibigContribution(pagibigSemiMonthly);
         payroll.setLateAbsenceDeduction(lateAbsenceDeduction);
-        payroll.setWithholdingTax(withholdingTaxSemiMonthly);
+        payroll.setWithholdingTax(withholdingTax);
         payroll.setPayrollStatus(Payroll.STATUS_DRAFT);
         payroll.setProcessedBy(processedBy);
 
+        if (payroll.getNetPay().signum() < 0) {
+            throw new IllegalStateException("Calculated net pay is negative. Review the salary and deduction inputs.");
+        }
         return payroll;
     }
 
-    /**
-     * Computes the employee's monthly SSS share (5% of Monthly Salary Credit).
-     * Rounds monthly basic salary into ₱500 MSC brackets between ₱5,000 and ₱35,000.
-     */
-    public BigDecimal computeMonthlySssEmployeeShare(BigDecimal monthlyBasicSalary) {
-        BigDecimal basic = scaleMoney(monthlyBasicSalary);
-        BigDecimal msc;
+    public boolean isFinalizationWindow(LocalDate periodStart, LocalDate today) {
+        return payrollDAO.isFinalizationWindow(periodStart, today);
+    }
 
+    public String finalizationWindowLabel(LocalDate periodStart) {
+        return payrollDAO.finalizationWindowLabel(periodStart);
+    }
+
+    public boolean isValidSemiMonthlyPeriod(LocalDate start, LocalDate end) {
+        if (start == null || end == null || !start.getMonth().equals(end.getMonth())
+                || start.getYear() != end.getYear()) {
+            return false;
+        }
+        if (start.getDayOfMonth() == 1) {
+            return end.getDayOfMonth() == 15;
+        }
+        return start.getDayOfMonth() == 16 && end.getDayOfMonth() == end.lengthOfMonth();
+    }
+
+    private void validateSemiMonthlyPeriod(LocalDate start, LocalDate end) {
+        if (!isValidSemiMonthlyPeriod(start, end)) {
+            throw new IllegalArgumentException(
+                    "Payroll periods must be either the 1st–15th or the 16th–last day of the same month.");
+        }
+    }
+
+    /** NWPC 365-day equivalent daily rate for a monthly-paid employee. */
+    public BigDecimal computeDailyRate(BigDecimal monthlyBasicSalary) {
+        BigDecimal monthly = money(monthlyBasicSalary);
+        if (monthly.signum() < 0) throw new IllegalArgumentException("Monthly salary cannot be negative.");
+        return monthly.multiply(new BigDecimal("12"))
+                .divide(new BigDecimal("365"), 8, RoundingMode.HALF_UP);
+    }
+
+    /** Hourly equivalent based on an eight-hour normal workday. */
+    public BigDecimal computeHourlyRate(BigDecimal monthlyBasicSalary) {
+        return computeDailyRate(monthlyBasicSalary)
+                .divide(new BigDecimal("8"), 8, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal computeMonthlySssEmployeeShare(BigDecimal monthlyBasicSalary) {
+        BigDecimal basic = money(monthlyBasicSalary);
+        BigDecimal msc;
         if (basic.compareTo(SSS_MIN_MSC) <= 0) {
             msc = SSS_MIN_MSC;
         } else if (basic.compareTo(SSS_MAX_MSC) >= 0) {
             msc = SSS_MAX_MSC;
         } else {
-            // Standard SSS bracket rule: brackets step by ₱500 starting at ₱5,000
-            // (e.g., ₱5,000 to ₱5,249.99 -> ₱5,000 MSC; ₱5,250 to ₱5,749.99 -> ₱5,500 MSC)
             BigDecimal offset = basic.subtract(SSS_MIN_MSC);
             BigDecimal steps = offset.divide(SSS_BRACKET_STEP, 0, RoundingMode.HALF_UP);
             msc = SSS_MIN_MSC.add(steps.multiply(SSS_BRACKET_STEP)).min(SSS_MAX_MSC);
         }
-
-        return scaleMoney(msc.multiply(SSS_EMPLOYEE_RATE));
+        return money(msc.multiply(SSS_EMPLOYEE_RATE));
     }
 
-    /**
-     * Computes the employee's monthly PhilHealth share (half of the 5% premium = 2.5%),
-     * bounded by the ₱10,000 floor and ₱100,000 ceiling.
-     */
     public BigDecimal computeMonthlyPhilhealthEmployeeShare(BigDecimal monthlyBasicSalary) {
-        BigDecimal basic = scaleMoney(monthlyBasicSalary);
-        BigDecimal base;
-        if (basic.compareTo(PHILHEALTH_MIN_MONTHLY_BASE) <= 0) {
-            base = PHILHEALTH_MIN_MONTHLY_BASE;
-        } else if (basic.compareTo(PHILHEALTH_MAX_MONTHLY_BASE) >= 0) {
-            base = PHILHEALTH_MAX_MONTHLY_BASE;
-        } else {
-            base = basic;
-        }
-        return scaleMoney(base.multiply(PHILHEALTH_EMPLOYEE_RATE));
+        BigDecimal basic = money(monthlyBasicSalary);
+        BigDecimal base = basic.max(PHILHEALTH_MIN_MONTHLY_BASE).min(PHILHEALTH_MAX_MONTHLY_BASE);
+        return money(base.multiply(PHILHEALTH_EMPLOYEE_RATE));
     }
 
-    /**
-     * Computes the employee's monthly Pag-IBIG share:
-     * 1% if monthly compensation is ₱1,500 or below; 2% above ₱1,500, capped at ₱10,000 MFS.
-     */
     public BigDecimal computeMonthlyPagibigEmployeeShare(BigDecimal monthlyBasicSalary) {
-        BigDecimal basic = scaleMoney(monthlyBasicSalary);
-        if (basic.compareTo(BigDecimal.ZERO) <= 0) {
-            return scaleMoney(BigDecimal.ZERO);
+        BigDecimal basic = money(monthlyBasicSalary);
+        if (basic.signum() <= 0) {
+            return money(BigDecimal.ZERO);
         }
         if (basic.compareTo(PAGIBIG_LOW_THRESHOLD) <= 0) {
-            return scaleMoney(basic.multiply(PAGIBIG_LOW_RATE));
+            return money(basic.multiply(PAGIBIG_LOW_RATE));
         }
-        BigDecimal fundSalary = basic.min(PAGIBIG_MAX_FUND_SALARY);
-        return scaleMoney(fundSalary.multiply(PAGIBIG_STANDARD_RATE));
+        return money(basic.min(PAGIBIG_MAX_FUND_SALARY).multiply(PAGIBIG_STANDARD_RATE));
     }
 
     /**
-     * Computes semi-monthly withholding tax under the TRAIN tax brackets on
-     * semi-monthly taxable compensation (after SSS, PhilHealth, Pag-IBIG, and non-taxable deductions).
+     * Semi-monthly Annex E calculation for a standard payroll period.
+     * The bracket is selected using regular taxable compensation, while the
+     * marginal rate is applied to total regular + supplementary compensation.
+     *
+     * BIR exceptional cumulative-average cases (exempt regular compensation
+     * with supplementary pay, supplementary >= regular compensation, or a
+     * previous employer in the same year) require year-to-date and prior-employer
+     * information that TymPay does not yet store. Those cases use the ordinary
+     * combined-period table as a clearly documented estimate.
+     */
+    public BigDecimal computeSemiMonthlyWithholdingTax(
+            BigDecimal regularTaxableIncome,
+            BigDecimal supplementaryTaxableIncome) {
+        BigDecimal regular = money(regularTaxableIncome).max(BigDecimal.ZERO);
+        BigDecimal supplementary = money(supplementaryTaxableIncome).max(BigDecimal.ZERO);
+        BigDecimal total = regular.add(supplementary);
+        if (total.signum() <= 0) return money(BigDecimal.ZERO);
+
+        BigDecimal firstThreshold = new BigDecimal("10417.00");
+        BigDecimal secondThreshold = new BigDecimal("16667.00");
+        BigDecimal thirdThreshold = new BigDecimal("33333.00");
+        BigDecimal fourthThreshold = new BigDecimal("83333.00");
+        BigDecimal fifthThreshold = new BigDecimal("333333.00");
+
+        // BIR requires cumulative-average withholding for these exceptional cases.
+        // Until year-to-date/previous-employer records are added, retain a visible
+        // estimate rather than pretending the exceptional method was applied.
+        if (regular.compareTo(firstThreshold) <= 0
+                || supplementary.compareTo(regular) >= 0) {
+            return computeSemiMonthlyWithholdingTax(total);
+        }
+
+        BigDecimal threshold;
+        BigDecimal baseTax;
+        BigDecimal rate;
+        if (regular.compareTo(secondThreshold) < 0) {
+            threshold = firstThreshold;
+            baseTax = BigDecimal.ZERO;
+            rate = new BigDecimal("0.15");
+        } else if (regular.compareTo(thirdThreshold) < 0) {
+            threshold = secondThreshold;
+            baseTax = new BigDecimal("937.50");
+            rate = new BigDecimal("0.20");
+        } else if (regular.compareTo(fourthThreshold) < 0) {
+            threshold = thirdThreshold;
+            baseTax = new BigDecimal("4270.70");
+            rate = new BigDecimal("0.25");
+        } else if (regular.compareTo(fifthThreshold) < 0) {
+            threshold = fourthThreshold;
+            baseTax = new BigDecimal("16770.70");
+            rate = new BigDecimal("0.30");
+        } else {
+            threshold = fifthThreshold;
+            baseTax = new BigDecimal("91770.70");
+            rate = new BigDecimal("0.35");
+        }
+
+        BigDecimal excess = total.subtract(threshold).max(BigDecimal.ZERO);
+        return money(baseTax.add(excess.multiply(rate)));
+    }
+
+    /**
+     * Ordinary semi-monthly table helper retained for the cumulative-average
+     * approximation and compatibility with existing callers.
      */
     public BigDecimal computeSemiMonthlyWithholdingTax(BigDecimal semiMonthlyTaxableIncome) {
-        BigDecimal taxable = scaleMoney(semiMonthlyTaxableIncome);
-
+        BigDecimal taxable = money(semiMonthlyTaxableIncome).max(BigDecimal.ZERO);
         BigDecimal b1 = new BigDecimal("10417.00");
         BigDecimal b2 = new BigDecimal("16667.00");
         BigDecimal b3 = new BigDecimal("33333.00");
         BigDecimal b4 = new BigDecimal("83333.00");
         BigDecimal b5 = new BigDecimal("333333.00");
 
-        if (taxable.compareTo(b1) <= 0) {
-            return scaleMoney(BigDecimal.ZERO);
-        }
+        if (taxable.compareTo(b1) <= 0) return money(BigDecimal.ZERO);
         if (taxable.compareTo(b2) < 0) {
-            return scaleMoney(taxable.subtract(b1).multiply(new BigDecimal("0.15")));
+            return money(taxable.subtract(b1).multiply(new BigDecimal("0.15")));
         }
         if (taxable.compareTo(b3) < 0) {
-            BigDecimal baseTax = new BigDecimal("937.50");
-            return scaleMoney(baseTax.add(taxable.subtract(b2).multiply(new BigDecimal("0.20"))));
+            return money(new BigDecimal("937.50")
+                    .add(taxable.subtract(b2).multiply(new BigDecimal("0.20"))));
         }
         if (taxable.compareTo(b4) < 0) {
-            BigDecimal baseTax = new BigDecimal("4270.83");
-            return scaleMoney(baseTax.add(taxable.subtract(b3).multiply(new BigDecimal("0.25"))));
+            return money(new BigDecimal("4270.70")
+                    .add(taxable.subtract(b3).multiply(new BigDecimal("0.25"))));
         }
         if (taxable.compareTo(b5) < 0) {
-            BigDecimal baseTax = new BigDecimal("16770.83");
-            return scaleMoney(baseTax.add(taxable.subtract(b4).multiply(new BigDecimal("0.30"))));
+            return money(new BigDecimal("16770.70")
+                    .add(taxable.subtract(b4).multiply(new BigDecimal("0.30"))));
         }
-
-        BigDecimal baseTax = new BigDecimal("91770.83");
-        return scaleMoney(baseTax.add(taxable.subtract(b5).multiply(new BigDecimal("0.35"))));
+        return money(new BigDecimal("91770.70")
+                .add(taxable.subtract(b5).multiply(new BigDecimal("0.35"))));
     }
 
     public boolean saveDraft(Payroll payroll) throws SQLException {
         return payrollDAO.savePayroll(payroll);
     }
 
+    public int finalizePayrollBatch(List<Payroll> payrolls, int payrollClerkUserId) throws SQLException {
+        return payrollDAO.finalizePayrollBatch(payrolls, payrollClerkUserId);
+    }
+
     public List<Payroll> getPayrollByPeriod(LocalDate start, LocalDate end) throws SQLException {
+        validateSemiMonthlyPeriod(start, end);
         return payrollDAO.getPayrollByPeriod(start, end);
     }
 
+    /**
+     * Legacy method retained so older source files still compile. Individual
+     * release is disabled to preserve batch atomicity and role verification.
+     */
+    @Deprecated
     public boolean releasePayroll(int payrollId) throws SQLException {
-        return payrollDAO.updatePayrollStatus(payrollId, Payroll.STATUS_FINALIZED);
+        throw new UnsupportedOperationException(
+                "Individual payroll release is disabled. Use finalizePayrollBatch() with the active Payroll Clerk ID.");
     }
 
-    private BigDecimal scaleMoney(BigDecimal value) {
-        return Objects.requireNonNullElse(value, BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+    private BigDecimal money(BigDecimal value) {
+        return Objects.requireNonNullElse(value, BigDecimal.ZERO)
+                .setScale(2, RoundingMode.HALF_UP);
     }
-    
-    /** Returns the semi-monthly cutoff start (1st or 16th) containing {@code date}. */
+
     public LocalDate cutoffStartFor(LocalDate date) {
         LocalDate target = Objects.requireNonNull(date, "date must not be null");
         return LocalDate.of(target.getYear(), target.getMonth(), target.getDayOfMonth() <= 15 ? 1 : 16);
     }
 
-    /** Returns the semi-monthly cutoff end (15th or last day of month) containing {@code date}. */
     public LocalDate cutoffEndFor(LocalDate date) {
         LocalDate target = Objects.requireNonNull(date, "date must not be null");
-        if (target.getDayOfMonth() <= 15) {
-            return LocalDate.of(target.getYear(), target.getMonth(), 15);
-        }
-        return target.withDayOfMonth(target.lengthOfMonth());
+        return target.getDayOfMonth() <= 15
+                ? LocalDate.of(target.getYear(), target.getMonth(), 15)
+                : target.withDayOfMonth(target.lengthOfMonth());
     }
 
-    /** Returns {@code [start, end]} for the Nth semi-monthly period of {@code yearMonth} (1 = 1st–15th, 2 = 16th–end). */
     public LocalDate[] semiMonthlyCutoff(java.time.YearMonth yearMonth, int halfOfMonth) {
         java.time.YearMonth ym = Objects.requireNonNull(yearMonth, "yearMonth must not be null");
-        if (halfOfMonth == 1) {
-            return new LocalDate[] { ym.atDay(1), ym.atDay(15) };
-        }
-        if (halfOfMonth == 2) {
-            return new LocalDate[] { ym.atDay(16), ym.atEndOfMonth() };
-        }
+        if (halfOfMonth == 1) return new LocalDate[] {ym.atDay(1), ym.atDay(15)};
+        if (halfOfMonth == 2) return new LocalDate[] {ym.atDay(16), ym.atEndOfMonth()};
         throw new IllegalArgumentException("halfOfMonth must be 1 (1st-15th) or 2 (16th-end).");
     }
 
-    /** Returns the next semi-monthly cutoff range {@code [nextStart, nextEnd]} after {@code currentCutoffStart}. */
     public LocalDate[] nextSemiMonthlyCutoff(LocalDate currentCutoffStart) {
         LocalDate start = cutoffStartFor(currentCutoffStart);
         if (start.getDayOfMonth() == 1) {
-            return new LocalDate[] {
-                LocalDate.of(start.getYear(), start.getMonth(), 16),
-                start.withDayOfMonth(start.lengthOfMonth())
-            };
+            return new LocalDate[] {LocalDate.of(start.getYear(), start.getMonth(), 16), start.withDayOfMonth(start.lengthOfMonth())};
         }
         LocalDate nextMonth = start.plusMonths(1);
-        return new LocalDate[] {
-            LocalDate.of(nextMonth.getYear(), nextMonth.getMonth(), 1),
-            LocalDate.of(nextMonth.getYear(), nextMonth.getMonth(), 15)
-        };
+        return new LocalDate[] {LocalDate.of(nextMonth.getYear(), nextMonth.getMonth(), 1), LocalDate.of(nextMonth.getYear(), nextMonth.getMonth(), 15)};
     }
 
-    /** Returns the previous semi-monthly cutoff range {@code [prevStart, prevEnd]} before {@code currentCutoffStart}. */
     public LocalDate[] previousSemiMonthlyCutoff(LocalDate currentCutoffStart) {
         LocalDate start = cutoffStartFor(currentCutoffStart);
         if (start.getDayOfMonth() == 16) {
-            return new LocalDate[] {
-                LocalDate.of(start.getYear(), start.getMonth(), 1),
-                LocalDate.of(start.getYear(), start.getMonth(), 15)
-            };
+            return new LocalDate[] {LocalDate.of(start.getYear(), start.getMonth(), 1), LocalDate.of(start.getYear(), start.getMonth(), 15)};
         }
         LocalDate prevMonth = start.minusMonths(1);
-        return new LocalDate[] {
-            LocalDate.of(prevMonth.getYear(), prevMonth.getMonth(), 16),
-            prevMonth.withDayOfMonth(prevMonth.lengthOfMonth())
-        };
+        return new LocalDate[] {LocalDate.of(prevMonth.getYear(), prevMonth.getMonth(), 16), prevMonth.withDayOfMonth(prevMonth.lengthOfMonth())};
     }
 }

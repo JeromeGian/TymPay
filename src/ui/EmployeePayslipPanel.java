@@ -46,6 +46,7 @@ public class EmployeePayslipPanel extends JPanel {
 
     private JLabel lblBasicPayValue;
     private JLabel lblOvertimeValue;
+    private JLabel lblPremiumPayValue;
     private JLabel lblGrossPayValue;
     private JLabel lblTotalDeductionsValue;
     private JLabel lblNetPayValue;
@@ -112,31 +113,32 @@ public class EmployeePayslipPanel extends JPanel {
         addDivider(card, 164);
 
         lblBasicPayValue = addAmountRow(card, "Basic Pay", 176, false);
-        lblOvertimeValue = addAmountRow(card, "Overtime", 201, false);
-        lblGrossPayValue = addAmountRow(card, "Gross Pay", 228, true);
+        lblOvertimeValue = addAmountRow(card, "Overtime", 198, false);
+        lblPremiumPayValue = addAmountRow(card, "Holiday / Rest-day Premium", 220, false);
+        lblGrossPayValue = addAmountRow(card, "Gross Pay", 244, true);
 
-        addSectionHeading(card, "Deductions", 260);
-        addDivider(card, 287);
+        addSectionHeading(card, "Deductions", 272);
+        addDivider(card, 294);
 
-        addDeductionRow(card, "Late / Undertime", 297);
-        addDeductionRow(card, "SSS", 319);
-        addDeductionRow(card, "PhilHealth", 341);
-        addDeductionRow(card, "Pag-IBIG", 363);
-        addDeductionRow(card, "Withholding Tax", 385);
-        addDeductionRow(card, "Other Deductions", 407);
+        addDeductionRow(card, "Late / Undertime", 302);
+        addDeductionRow(card, "SSS", 322);
+        addDeductionRow(card, "PhilHealth", 342);
+        addDeductionRow(card, "Pag-IBIG", 362);
+        addDeductionRow(card, "Withholding Tax (estimate)", 382);
+        addDeductionRow(card, "Other Deductions", 402);
 
         lblTotalDeductionsValue =
-                addAmountRow(card, "Total deductions", 432, true);
+                addAmountRow(card, "Total deductions", 425, true);
 
-        addDivider(card, 459);
+        addDivider(card, 450);
 
-        lblNetPayValue = addAmountRow(card, "Net Pay", 468, true);
+        lblNetPayValue = addAmountRow(card, "Net Pay", 458, true);
         lblNetPayValue.setFont(
             new Font("SansSerif", Font.BOLD, 12)
         );
 
-        addSignatureArea(card, "Employer Signature", 72, 512, 270);
-        addSignatureArea(card, "Employee Signature", 408, 512, 270);
+        addSignatureArea(card, "Employer Signature", 72, 510, 270);
+        addSignatureArea(card, "Employee Signature", 408, 510, 270);
     }
 
     private void initializeEmployeeInformation() {
@@ -218,6 +220,7 @@ public class EmployeePayslipPanel extends JPanel {
 
                 record.basicPay,
                 record.overtimePay,
+                record.premiumPay,
                 record.grossPay,
 
                 deductions,
@@ -242,6 +245,7 @@ public class EmployeePayslipPanel extends JPanel {
 
     // DISPLAY PAYSLIP DATA
 
+    /** Backward-compatible hand-off for callers that do not provide premium earnings. */
     public void setPayslipData(
             LocalDate cutoffStart,
             LocalDate cutoffEnd,
@@ -249,6 +253,22 @@ public class EmployeePayslipPanel extends JPanel {
             String position,
             BigDecimal basicPay,
             BigDecimal overtimePay,
+            BigDecimal grossPay,
+            Map<String, BigDecimal> deductions,
+            BigDecimal totalDeductions,
+            BigDecimal netPay) {
+        setPayslipData(cutoffStart, cutoffEnd, workedDays, position, basicPay,
+                overtimePay, BigDecimal.ZERO, grossPay, deductions, totalDeductions, netPay);
+    }
+
+    public void setPayslipData(
+            LocalDate cutoffStart,
+            LocalDate cutoffEnd,
+            int workedDays,
+            String position,
+            BigDecimal basicPay,
+            BigDecimal overtimePay,
+            BigDecimal premiumPay,
             BigDecimal grossPay,
             Map<String, BigDecimal> deductions,
             BigDecimal totalDeductions,
@@ -268,6 +288,7 @@ public class EmployeePayslipPanel extends JPanel {
 
         lblBasicPayValue.setText(formatMoney(basicPay));
         lblOvertimeValue.setText(formatMoney(overtimePay));
+        lblPremiumPayValue.setText(formatMoney(premiumPay));
         lblGrossPayValue.setText(formatMoney(grossPay));
 
         lblTotalDeductionsValue.setText(
@@ -326,6 +347,7 @@ public class EmployeePayslipPanel extends JPanel {
 
         lblBasicPayValue.setText("—");
         lblOvertimeValue.setText("—");
+        lblPremiumPayValue.setText("—");
         lblGrossPayValue.setText("—");
 
         lblTotalDeductionsValue.setText("—");
@@ -373,7 +395,7 @@ public class EmployeePayslipPanel extends JPanel {
                 normalizedKey.contains("tax")) {
 
             return deductionValueLabels.get(
-                normalize("Withholding Tax")
+                normalize("Withholding Tax (estimate)")
             );
         }
 

@@ -83,6 +83,7 @@ public class ManagerDashboardPanel extends JPanel {
     static final String VIEW_EMPLOYEES = "Employees";
     static final String VIEW_ATTENDANCE = "Attendance";
     static final String VIEW_REPORTS = "Reports";
+    static final String VIEW_PASSWORD_RESETS = "Password Resets";
 
     // ---------------- STATE ----------------
     private final MainFrame mainFrame;
@@ -103,6 +104,7 @@ public class ManagerDashboardPanel extends JPanel {
     private ManagerEmployeesPanel employeesPanel;
     private ManagerAttendancePanel attendancePanel;
     private ManagerReportsPanel reportsPanel;
+    private ManagerPasswordResetPanel passwordResetPanel;
 
     public ManagerDashboardPanel(MainFrame mainFrame) {
         this(mainFrame, null);
@@ -146,8 +148,7 @@ public class ManagerDashboardPanel extends JPanel {
             String status = statusOf(a);
             if (a.getTimeIn() != null
                     || SystemConstants.STATUS_PRESENT.equals(status)
-                    || SystemConstants.STATUS_LATE.equals(status)
-                    || STATUS_OVERTIME.equals(status)) {
+                    || SystemConstants.STATUS_LATE.equals(status)) {
                 present++;
             }
             if (SystemConstants.STATUS_LATE.equals(status)) {
@@ -173,7 +174,7 @@ public class ManagerDashboardPanel extends JPanel {
 
     static String statusOf(Attendance a) {
         if (a.getAttendanceStatus() == null) {
-            return SystemConstants.STATUS_ABSENT;
+            return "Not Recorded";
         }
         return a.getAttendanceStatus();
     }
@@ -206,6 +207,7 @@ public class ManagerDashboardPanel extends JPanel {
         addNavButton(sidebar, VIEW_EMPLOYEES, NavIcon.EMPLOYEES);
         addNavButton(sidebar, VIEW_ATTENDANCE, NavIcon.ATTENDANCE);
         addNavButton(sidebar, VIEW_REPORTS, NavIcon.REPORTS);
+        addNavButton(sidebar, VIEW_PASSWORD_RESETS, NavIcon.PASSWORD_RESETS);
 
         RoundedPanel userBox = new RoundedPanel(10, NAVY_LIGHT);
         userBox.setBounds(4, 534, 166, 42);
@@ -279,6 +281,8 @@ public class ManagerDashboardPanel extends JPanel {
         } else if (VIEW_REPORTS.equals(viewName) && reportsPanel != null) {
             loadData();
             reportsPanel.setReportData(stats, weeklyCounts);
+        } else if (VIEW_PASSWORD_RESETS.equals(viewName) && passwordResetPanel != null) {
+            passwordResetPanel.refreshRequests();
         }
 
         viewLayout.show(viewHost, viewName);
@@ -298,14 +302,16 @@ public class ManagerDashboardPanel extends JPanel {
         dashboardOverviewView.setOpaque(false);
         rebuildDashboardOverview();
 
-        employeesPanel = new ManagerEmployeesPanel(this::refreshAllData);
+        employeesPanel = new ManagerEmployeesPanel(currentUser, this::refreshAllData);
         attendancePanel = new ManagerAttendancePanel(todayRecords, currentUser, this::refreshAllData);
         reportsPanel = new ManagerReportsPanel(stats, weeklyCounts);
+        passwordResetPanel = new ManagerPasswordResetPanel(currentUser, this::refreshAllData);
 
         viewHost.add(dashboardOverviewView, VIEW_DASHBOARD);
         viewHost.add(employeesPanel, VIEW_EMPLOYEES);
         viewHost.add(attendancePanel, VIEW_ATTENDANCE);
         viewHost.add(reportsPanel, VIEW_REPORTS);
+        viewHost.add(passwordResetPanel, VIEW_PASSWORD_RESETS);
     }
 
     private void rebuildDashboardOverview() {
@@ -721,6 +727,7 @@ public class ManagerDashboardPanel extends JPanel {
         static final int EMPLOYEES = 1;
         static final int ATTENDANCE = 2;
         static final int REPORTS = 3;
+        static final int PASSWORD_RESETS = 4;
 
         private final int type;
 
@@ -765,6 +772,13 @@ public class ManagerDashboardPanel extends JPanel {
                     g2.drawLine(14, 1, 14, 4);
                     g2.drawLine(6, 13, 9, 15);
                     g2.drawLine(9, 15, 14, 11);
+                    break;
+                case PASSWORD_RESETS:
+                    g2.setStroke(new BasicStroke(2.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    g2.drawOval(2, 11, 7, 7);            
+                    g2.drawLine(8, 12, 16, 4);          
+                    g2.drawLine(13, 7, 16, 10);           
+                    g2.drawLine(15, 5, 18, 8);            
                     break;
                 default:
                     g2.drawRect(2, 11, 4, 7);

@@ -88,8 +88,9 @@ public class LoginPanel extends JPanel {
         lblForgot.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                // TODO: account recovery
-                JOptionPane.showMessageDialog(LoginPanel.this, "Account recovery is not available yet.");
+                ForgotPasswordDialog dialog = new ForgotPasswordDialog(
+                        javax.swing.SwingUtilities.getWindowAncestor(LoginPanel.this));
+                dialog.setVisible(true);
             }
         });
         card.add(lblForgot);
@@ -109,8 +110,7 @@ public class LoginPanel extends JPanel {
     private void doLogin() {
         String username = txtUsername.getText().trim();
         String password = new String(txtPassword.getPassword());
-//        String username = "EMP-2601"; //Temporary login for easier testing
-//        String password = "1234";
+
         try {
             User user = authService.login(username, password);
 
