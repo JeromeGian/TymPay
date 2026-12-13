@@ -207,7 +207,7 @@ public class ManagerDashboardPanel extends JPanel {
         addNavButton(sidebar, VIEW_EMPLOYEES, NavIcon.EMPLOYEES);
         addNavButton(sidebar, VIEW_ATTENDANCE, NavIcon.ATTENDANCE);
         addNavButton(sidebar, VIEW_REPORTS, NavIcon.REPORTS);
-        addNavButton(sidebar, VIEW_PASSWORD_RESETS, NavIcon.EMPLOYEES);
+        addNavButton(sidebar, VIEW_PASSWORD_RESETS, NavIcon.PASSWORD_RESETS);
 
         RoundedPanel userBox = new RoundedPanel(10, NAVY_LIGHT);
         userBox.setBounds(4, 534, 166, 42);
@@ -727,6 +727,7 @@ public class ManagerDashboardPanel extends JPanel {
         static final int EMPLOYEES = 1;
         static final int ATTENDANCE = 2;
         static final int REPORTS = 3;
+        static final int PASSWORD_RESETS = 4;
 
         private final int type;
 
@@ -771,6 +772,13 @@ public class ManagerDashboardPanel extends JPanel {
                     g2.drawLine(14, 1, 14, 4);
                     g2.drawLine(6, 13, 9, 15);
                     g2.drawLine(9, 15, 14, 11);
+                    break;
+                case PASSWORD_RESETS:
+                    g2.setStroke(new BasicStroke(2.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    g2.drawOval(2, 11, 7, 7);            
+                    g2.drawLine(8, 12, 16, 4);          
+                    g2.drawLine(13, 7, 16, 10);           
+                    g2.drawLine(15, 5, 18, 8);            
                     break;
                 default:
                     g2.drawRect(2, 11, 4, 7);

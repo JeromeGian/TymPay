@@ -55,17 +55,49 @@ public final class DatabaseInitializer {
         script = script.replaceAll("(?m)^\\s*USE\\s+tympay_db\\s*;", "");
         script = script.replaceAll("(?m)^\\s*--.*$", "");
         script = script.replaceAll("(?s)/\\*.*?\\*/", "");
-        for (String sql : script.split(";")) {
-            String statement = sql.trim();
+
+        for (String statement : splitSqlStatements(script)) {
             if (statement.isEmpty()) continue;
             try (Statement st = conn.createStatement()) {
                 st.execute(statement);
             } catch (SQLException ex) {
-                // A prior interrupted first-startup attempt may already have created
-                // an index or similar named object. Ignore only duplicate-object errors.
-                if (ex.getErrorCode() != 1061 && ex.getErrorCode() != 1050) throw ex;
+                // Ignore only duplicate-object / duplicate-entry errors from interrupted runs.
+                if (ex.getErrorCode() != 1061 && ex.getErrorCode() != 1050 && ex.getErrorCode() != 1062) {
+                    throw ex;
+                }
             }
         }
+    }
+
+    private static List<String> splitSqlStatements(String script) {
+        List<String> statements = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inSingleQuote = false;
+        boolean inDoubleQuote = false;
+
+        for (int i = 0; i < script.length(); i++) {
+            char c = script.charAt(i);
+            char prev = i > 0 ? script.charAt(i - 1) : '\0';
+
+            if (c == '\'' && !inDoubleQuote && prev != '\\') {
+                inSingleQuote = !inSingleQuote;
+                current.append(c);
+            } else if (c == '"' && !inSingleQuote && prev != '\\') {
+                inDoubleQuote = !inDoubleQuote;
+                current.append(c);
+            } else if (c == ';' && !inSingleQuote && !inDoubleQuote) {
+                statements.add(current.toString().trim());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+
+        String tail = current.toString().trim();
+        if (!tail.isEmpty()) {
+            statements.add(tail);
+        }
+        return statements;
     }
 
     private static String readSchema() throws IOException {
@@ -92,8 +124,7 @@ public final class DatabaseInitializer {
         addColumnIfMissing(conn, "leave_types", "day_count_rule", "ENUM('WORKING_DAYS','CALENDAR_DAYS','CALENDAR_MONTHS') NOT NULL DEFAULT 'WORKING_DAYS'");
         addColumnIfMissing(conn, "leave_types", "eligibility_note", "VARCHAR(500) NULL");
         addColumnIfMissing(conn, "leave_types", "requires_manager_verification", "BOOLEAN NOT NULL DEFAULT FALSE");
-        // Step 14: remove the unused employee middle-name column from existing installations.
-        dropColumnIfExists(conn, "employees", "middle_name");
+
         try (Statement st = conn.createStatement()) {
             st.executeUpdate("INSERT INTO job_positions (position_name, minimum_salary, maximum_salary) VALUES "
                     + "('IT Helpdesk / Technical Support',17700,22500),('Junior Software Developer',27000,32000),"
@@ -111,13 +142,6 @@ public final class DatabaseInitializer {
         if (!columnExists(c, table, column)) try (Statement st = c.createStatement()) { st.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition); }
     }
 
-    private static void dropColumnIfExists(Connection c, String table, String column) throws SQLException {
-        if (columnExists(c, table, column)) {
-            try (Statement st = c.createStatement()) {
-                st.execute("ALTER TABLE " + table + " DROP COLUMN " + column);
-            }
-        }
-    }
     private static int getCurrentSchemaVersion(Connection c) throws SQLException {
         if (!tableExists(c, "schema_version")) return 0;
         try (Statement st = c.createStatement();

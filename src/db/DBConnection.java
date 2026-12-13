@@ -16,4 +16,12 @@ public final class DBConnection {
     public static String getDatabaseUser() { return USER; }
     public static String getDatabasePassword() { return PASSWORD; }
     public static Connection getConnection() throws SQLException { return DriverManager.getConnection(URL, USER, PASSWORD); }
+    
+    public static void main(String[] args) {
+        try (Connection conn = getConnection()) {
+            System.out.println("Connected to database!");
+        } catch (SQLException e) {
+            System.out.println("Connection failed: " + e.getMessage());
+        }
+    }
 }
