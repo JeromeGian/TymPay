@@ -8,8 +8,6 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.sql.Date;
 import java.sql.Time;
-import java.time.LocalDate;
-import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -34,9 +32,8 @@ import model.Attendance;
 /**
  * Employee timesheet content panel.
  *
- * This first version is UI-only: it uses clearly identified preview records.
- * Later, AttendanceDAO can retrieve the employee's records and pass them to
- * setAttendanceRecords(List<Attendance>) without changing this UI.
+ * Displays attendance records supplied by EmployeeDashboardPanel through
+ * setAttendanceRecords(). Database retrieval stays in AttendanceService/DAO.
  */
 public class EmployeeTimesheetPanel extends JPanel {
 
@@ -57,8 +54,9 @@ public class EmployeeTimesheetPanel extends JPanel {
     private final RoundedPanel tableCard = new RoundedPanel(18, Color.WHITE);
     private final JLabel emptyLabel = new JLabel("No attendance records found.", SwingConstants.CENTER);
 
+    /** Starts with an empty table; real attendance records are loaded by the dashboard. */
     public EmployeeTimesheetPanel() {
-        this(createPreviewRecords());
+        this(Collections.emptyList());
     }
 
     public EmployeeTimesheetPanel(List<Attendance> attendanceRecords) {
@@ -144,28 +142,30 @@ public class EmployeeTimesheetPanel extends JPanel {
         tableCard.add(emptyLabel);
     }
 
-    /**
-     * Replaces the displayed rows. This is the hand-off point for future
-     * AttendanceDAO integration.
-     */
+    /** Replaces the displayed rows with records loaded by the dashboard. */
     public void setAttendanceRecords(List<Attendance> records) {
-        Runnable update = () -> {
-            List<Attendance> safeRecords = new ArrayList<>();
-            if (records != null) {
-                safeRecords.addAll(records);
-            }
+        // Copy before scheduling the Swing update so later caller changes do not
+        // unexpectedly alter the data being sorted or displayed.
+        List<Attendance> recordSnapshot = records == null
+                ? new ArrayList<>()
+                : new ArrayList<>(records);
 
-            Collections.sort(safeRecords, new Comparator<Attendance>() {
+        Runnable update = () -> {
+            Collections.sort(recordSnapshot, new Comparator<Attendance>() {
                 @Override
                 public int compare(Attendance first, Attendance second) {
+                    if (first.getAttendanceDate() == null
+                            && second.getAttendanceDate() == null) {
+                        return 0;
+                    }
                     if (first.getAttendanceDate() == null) return 1;
                     if (second.getAttendanceDate() == null) return -1;
                     return second.getAttendanceDate().compareTo(first.getAttendanceDate());
                 }
             });
 
-            tableModel.setRecords(safeRecords);
-            boolean isEmpty = safeRecords.isEmpty();
+            tableModel.setRecords(recordSnapshot);
+            boolean isEmpty = recordSnapshot.isEmpty();
             attendanceTable.setVisible(!isEmpty);
             emptyLabel.setVisible(isEmpty);
             tableCard.revalidate();
@@ -177,30 +177,6 @@ public class EmployeeTimesheetPanel extends JPanel {
         } else {
             SwingUtilities.invokeLater(update);
         }
-    }
-
-    /** Preview rows matching the supplied Timesheet design. Remove when DAO data is connected. */
-    private static List<Attendance> createPreviewRecords() {
-        List<Attendance> records = new ArrayList<>();
-
-        records.add(previewRecord("2026-11-20", "08:10:00", "17:10:00", 9.00, "Late"));
-        records.add(previewRecord("2026-11-19", "08:00:00", "18:00:00", 10.00, "Overtime"));
-        records.add(previewRecord("2026-11-18", "07:50:00", "17:03:00", 9.00, "Present"));
-        records.add(previewRecord("2026-11-17", "07:55:00", "17:00:00", 9.00, "Present"));
-        records.add(previewRecord("2026-11-16", "07:49:00", "17:00:00", 9.00, "Present"));
-
-        return records;
-    }
-
-    private static Attendance previewRecord(String date, String timeIn, String timeOut,
-            double hours, String status) {
-        Attendance attendance = new Attendance();
-        attendance.setAttendanceDate(Date.valueOf(LocalDate.parse(date)));
-        attendance.setTimeIn(Time.valueOf(LocalTime.parse(timeIn)));
-        attendance.setTimeOut(Time.valueOf(LocalTime.parse(timeOut)));
-        attendance.setTotalWorkingHours(hours);
-        attendance.setAttendanceStatus(status);
-        return attendance;
     }
 
     private static String formatDate(Date date) {
