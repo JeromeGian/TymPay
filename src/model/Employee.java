@@ -18,6 +18,8 @@ public class Employee {
 
     //------------------ Employment Info ------------------
     private LocalDate dateHired;
+    private LocalDate contractStartDate;
+    private LocalDate contractEndDate;
     private String position;
     private String department;
     private String employmentStatus;
@@ -101,6 +103,22 @@ public class Employee {
 
     public void setDateHired(LocalDate dateHired) {
         this.dateHired = dateHired;
+    }
+
+    public LocalDate getContractStartDate() {
+        return contractStartDate;
+    }
+
+    public void setContractStartDate(LocalDate contractStartDate) {
+        this.contractStartDate = contractStartDate;
+    }
+
+    public LocalDate getContractEndDate() {
+        return contractEndDate;
+    }
+
+    public void setContractEndDate(LocalDate contractEndDate) {
+        this.contractEndDate = contractEndDate;
     }
 
     public String getPosition() {

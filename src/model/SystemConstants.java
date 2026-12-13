@@ -35,6 +35,10 @@ public class SystemConstants {
     public static final String SHIFT_START = "09:00:00";
     public static final String SHIFT_END = "17:00:00";
 
+    // Default unpaid meal break. Adjust these values in one place if company policy differs.
+    public static final String LUNCH_BREAK_START = "12:00:00";
+    public static final String LUNCH_BREAK_END = "13:00:00";
+
     
     // leave constants
     public static final int SIL_DAYS = 5;

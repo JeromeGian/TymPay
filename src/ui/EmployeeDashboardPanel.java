@@ -31,6 +31,7 @@ import dao.LeaveBalanceDAO;
 import model.Attendance;
 import model.Employee;
 import model.LeaveBalance;
+import model.SystemConstants;
 import model.User;
 import service.AttendanceService;
 
@@ -515,7 +516,13 @@ public class EmployeeDashboardPanel extends JPanel {
         lblTimeInValue = infoBox(card, "Time in", "-", 17);
         lblTimeOutValue = infoBox(card, "Time out", "-", 148);
 
-        infoBox(card, "Shift", "8:00 - 5:00", 279);
+        infoBox(card, "Shift", getShiftDisplayText(), 279);
+    }
+
+    private String getShiftDisplayText() {
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
+        return LocalTime.parse(SystemConstants.SHIFT_START).format(formatter)
+                + " - " + LocalTime.parse(SystemConstants.SHIFT_END).format(formatter);
     }
 
     private JLabel infoBox(
@@ -559,7 +566,14 @@ public class EmployeeDashboardPanel extends JPanel {
 
     private void updateAttendanceButton(Attendance today) {
 
-        if (today == null || today.getTimeIn() == null) {
+        if (today != null
+                && SystemConstants.STATUS_ON_LEAVE.equalsIgnoreCase(today.getAttendanceStatus())) {
+
+            btnAttendance.setText("ON LEAVE");
+            btnAttendance.setButtonColor(Color.GRAY);
+            btnAttendance.setEnabled(false);
+
+        } else if (today == null || today.getTimeIn() == null) {
 
             btnAttendance.setText("TIME IN");
             btnAttendance.setButtonColor(GREEN);
@@ -672,8 +686,18 @@ public class EmployeeDashboardPanel extends JPanel {
 
                 if (status == null) {
                     throw new Exception(
-                            "Time In was not saved. Please check your database."
+                            "Time In was not saved. You may already have an attendance record or the database may be unavailable."
                     );
+                }
+                if (SystemConstants.STATUS_ON_LEAVE.equalsIgnoreCase(status)) {
+                    loadTodayAttendance();
+                    JOptionPane.showMessageDialog(
+                            this,
+                            "You have approved leave recorded for today. Time-in is disabled.",
+                            "Approved Leave",
+                            JOptionPane.INFORMATION_MESSAGE
+                    );
+                    return;
                 }
 
                 loadTodayAttendance();

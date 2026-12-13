@@ -16,6 +16,8 @@ public class LeaveRequest {
     private int employeeId;
     private int leaveTypeId;
     private String leaveTypeName;
+    private String leavePeriod;
+    private BigDecimal leaveEntitlementDays;
     private LocalDate startDate;
     private LocalDate endDate;
     private BigDecimal totalDays;
@@ -37,6 +39,14 @@ public class LeaveRequest {
 
     public String getLeaveTypeName() { return leaveTypeName; }
     public void setLeaveTypeName(String leaveTypeName) { this.leaveTypeName = leaveTypeName; }
+
+    public String getLeavePeriod() { return leavePeriod; }
+    public void setLeavePeriod(String leavePeriod) { this.leavePeriod = leavePeriod; }
+
+    public BigDecimal getLeaveEntitlementDays() { return leaveEntitlementDays; }
+    public void setLeaveEntitlementDays(BigDecimal leaveEntitlementDays) {
+        this.leaveEntitlementDays = leaveEntitlementDays;
+    }
 
     public LocalDate getStartDate() { return startDate; }
     public void setStartDate(LocalDate startDate) { this.startDate = startDate; }

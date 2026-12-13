@@ -13,8 +13,23 @@ import java.util.Objects;
  */
 public class Payroll {
 
-    public static final String STATUS_DRAFT = "DRAFT";
-    public static final String STATUS_FINALIZED = "FINALIZED";
+    // Keep these values identical to the payroll_status ENUM in SCHEMA.sql.
+    public static final String STATUS_DRAFT = "Draft";
+    public static final String STATUS_PROCESSED = "Processed";
+    public static final String STATUS_RELEASED = "Released";
+
+    /**
+     * Backward-compatible alias for older UI code. New code should use
+     * STATUS_RELEASED because the database stores the value "Released".
+     */
+    @Deprecated
+    public static final String STATUS_FINALIZED = STATUS_RELEASED;
+
+    public static boolean isKnownStatus(String status) {
+        return STATUS_DRAFT.equals(status)
+                || STATUS_PROCESSED.equals(status)
+                || STATUS_RELEASED.equals(status);
+    }
 
     private int payrollId;
     private int employeeId;
@@ -48,7 +63,7 @@ public class Payroll {
     public static final String DEDUCTION_PHILHEALTH = "PhilHealth";
     public static final String DEDUCTION_PAGIBIG = "Pag-IBIG";
     public static final String DEDUCTION_WITHHOLDING_TAX = "Withholding Tax";
-    public static final String DEDUCTION_LATE_ABSENCE = "Late and Absences";
+    public static final String DEDUCTION_LATE_ABSENCE = "Attendance Deductions";
 
     private final java.util.List<PayrollDeduction> deductions = new java.util.ArrayList<>();
 

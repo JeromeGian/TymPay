@@ -5,6 +5,7 @@ import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Dialog;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontMetrics;
@@ -14,12 +15,16 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
+import java.awt.Window;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.Month;
+import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -29,16 +34,20 @@ import java.util.Set;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JDialog;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
+import javax.swing.JSpinner;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
@@ -101,6 +110,9 @@ public class ManagerEmployeesPanel extends JPanel {
     private JTextField txtAddBasicSalary;
     private JTextField txtAddDepartment;
     private JComboBox<String> cmbAddEmploymentType;
+    private JTextField txtAddContractStartDate;
+    private JTextField txtAddContractEndDate;
+    private JPanel addContractDateSection;
 
     // Edit Employee form fields
     private Employee editingEmployee;
@@ -115,6 +127,9 @@ public class ManagerEmployeesPanel extends JPanel {
     private JTextField txtEditDepartment;
     private JTextField txtEditBasicSalary;
     private JComboBox<String> cmbEditEmploymentType;
+    private JTextField txtEditContractStartDate;
+    private JTextField txtEditContractEndDate;
+    private JPanel editContractDateSection;
 
     public ManagerEmployeesPanel(Runnable onDataChanged) {
         this.onDataChanged = onDataChanged;
@@ -557,6 +572,13 @@ public class ManagerEmployeesPanel extends JPanel {
                 selectedEmployee.getDateHired() != null
                         ? selectedEmployee.getDateHired().format(DISPLAY_HIRE_DATE)
                         : "-");
+        if (SystemConstants.EMPLOYMENT_CONTRACTUAL.equals(selectedEmployee.getEmploymentStatus())) {
+            String contractStart = selectedEmployee.getContractStartDate() != null
+                    ? selectedEmployee.getContractStartDate().format(DISPLAY_HIRE_DATE) : "-";
+            String contractEnd = selectedEmployee.getContractEndDate() != null
+                    ? selectedEmployee.getContractEndDate().format(DISPLAY_HIRE_DATE) : "-";
+            addDetailRow(fieldsList, "Contract period", contractStart + " – " + contractEnd);
+        }
         addDetailRow(fieldsList, "Contact",
                 selectedEmployee.getContactNumber() != null && !selectedEmployee.getContactNumber().isBlank()
                         ? selectedEmployee.getContactNumber()
@@ -637,94 +659,66 @@ public class ManagerEmployeesPanel extends JPanel {
     private JPanel buildAddEmployeeView() {
         JPanel view = new JPanel(new BorderLayout(0, 12));
         view.setOpaque(false);
-        view.setBorder(BorderFactory.createEmptyBorder(18, 24, 20, 24));
+        view.setBorder(BorderFactory.createEmptyBorder(16, 20, 18, 20));
+
+        JPanel headerBlock = new JPanel();
+        headerBlock.setOpaque(false);
+        headerBlock.setLayout(new BoxLayout(headerBlock, BoxLayout.Y_AXIS));
 
         JLabel lblHeader = new JLabel("Add employee");
-        lblHeader.setFont(new Font("SansSerif", Font.BOLD, 32));
+        lblHeader.setFont(new Font("SansSerif", Font.BOLD, 30));
         lblHeader.setForeground(Color.BLACK);
-        view.add(lblHeader, BorderLayout.NORTH);
+        headerBlock.add(lblHeader);
+
+        JLabel lblSubtitle = new JLabel("Create an employee profile and set their employment details.");
+        lblSubtitle.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        lblSubtitle.setForeground(ManagerDashboardPanel.GRAY_TEXT);
+        headerBlock.add(Box.createVerticalStrut(3));
+        headerBlock.add(lblSubtitle);
+        view.add(headerBlock, BorderLayout.NORTH);
 
         RoundedPanel card = createBorderedCard(18, Color.WHITE, ManagerDashboardPanel.NAVY_DARK);
         card.setLayout(new GridBagLayout());
-        card.setBorder(BorderFactory.createEmptyBorder(20, 24, 22, 24));
-        card.setPreferredSize(new Dimension(560, 525));
-        
-        Dimension cardSize = new Dimension(560, 525);
-        card.setPreferredSize(cardSize);
-        card.setMinimumSize(cardSize);
+        card.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
 
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.weightx = 0.5;
-        gbc.insets = new Insets(4, 6, 4, 6);
+        // Three balanced columns make better use of the manager workspace.
+        addFormGridItem(card, formSectionTitle("Personal information"), 0, 0, 3, true);
 
-        // Section 1
-        gbc.gridx = 0;
-        gbc.gridy = 0;
-        gbc.gridwidth = 2;
-        card.add(sectionTitle("Personal information"), gbc);
-
-        gbc.gridwidth = 1;
-        gbc.gridy = 1;
-        gbc.gridx = 0;
         txtAddFirstName = createRoundedField();
-        card.add(labeledField("First name *", txtAddFirstName), gbc);
+        addFormGridItem(card, labeledField("First name *", txtAddFirstName), 0, 1, 1, false);
 
-        gbc.gridx = 1;
         txtAddLastName = createRoundedField();
-        card.add(labeledField("Last name *", txtAddLastName), gbc);
+        addFormGridItem(card, labeledField("Last name *", txtAddLastName), 1, 1, 1, false);
 
-        gbc.gridy = 2;
-        gbc.gridx = 0;
         txtAddDob = createRoundedField();
         txtAddDob.setToolTipText("MM/DD/YYYY or YYYY-MM-DD");
-        card.add(labeledField("Date of birth *", txtAddDob), gbc);
+        addFormGridItem(card, labeledField("Date of birth *", createDatePickerInput(txtAddDob)), 2, 1, 1, false);
 
-        gbc.gridx = 1;
         txtAddContact = createRoundedField();
-        card.add(labeledField("Contact number *", txtAddContact), gbc);
+        addFormGridItem(card, labeledField("Contact number *", txtAddContact), 0, 2, 1, false);
 
-        gbc.gridy = 3;
-        gbc.gridx = 0;
-        gbc.gridwidth = 2;
         txtAddAddress = createRoundedField();
-        card.add(labeledField("Home address", txtAddAddress), gbc);
+        addFormGridItem(card, labeledField("Home address", txtAddAddress), 1, 2, 2, false);
 
-        // Section 2
-        gbc.gridy = 4;
-        gbc.gridx = 0;
-        gbc.gridwidth = 2;
-        gbc.insets = new Insets(14, 6, 4, 6);
-        card.add(sectionTitle("Employment details"), gbc);
+        addFormGridItem(card, formSectionTitle("Employment details"), 0, 3, 3, true);
 
-        gbc.insets = new Insets(4, 6, 4, 6);
-        gbc.gridwidth = 1;
-        gbc.gridy = 5;
-        gbc.gridx = 0;
         txtAddEmpCode = createRoundedField();
-        txtAddEmpCode.setToolTipText("Leave blank to auto-generate (e.g., EMP-2603)");
-        card.add(labeledField("Employee ID", txtAddEmpCode), gbc);
+        txtAddEmpCode.setToolTipText("Leave blank to auto-generate an employee ID.");
+        addFormGridItem(card, labeledField("Employee ID", txtAddEmpCode), 0, 4, 1, false);
 
-        gbc.gridx = 1;
         txtAddDateHired = createRoundedField();
         txtAddDateHired.setToolTipText("MM/DD/YYYY or YYYY-MM-DD");
-        card.add(labeledField("Date hired *", txtAddDateHired), gbc);
+        addFormGridItem(card, labeledField("Date hired *", createDatePickerInput(txtAddDateHired)), 1, 4, 1, false);
 
-        gbc.gridy = 6;
-        gbc.gridx = 0;
         txtAddPosition = createRoundedField();
-        card.add(labeledField("Position *", txtAddPosition), gbc);
+        addFormGridItem(card, labeledField("Position *", txtAddPosition), 2, 4, 1, false);
 
-        gbc.gridx = 1;
-        txtAddBasicSalary = createRoundedField();
-        card.add(labeledField("Basic salary *", txtAddBasicSalary), gbc);
-
-        gbc.gridy = 7;
-        gbc.gridx = 0;
         txtAddDepartment = createRoundedField();
-        card.add(labeledField("Department", txtAddDepartment), gbc);
+        addFormGridItem(card, labeledField("Department", txtAddDepartment), 0, 5, 1, false);
 
-        gbc.gridx = 1;
+        txtAddBasicSalary = createRoundedField();
+        addFormGridItem(card, labeledField("Basic salary *", txtAddBasicSalary), 1, 5, 1, false);
+
         cmbAddEmploymentType = new JComboBox<>(new String[] {
                 SystemConstants.EMPLOYMENT_REGULAR,
                 SystemConstants.EMPLOYMENT_CONTRACTUAL
@@ -732,13 +726,22 @@ public class ManagerEmployeesPanel extends JPanel {
         cmbAddEmploymentType.setFont(new Font("SansSerif", Font.PLAIN, 12));
         cmbAddEmploymentType.setBackground(Color.WHITE);
         cmbAddEmploymentType.setPreferredSize(new Dimension(210, 32));
-        card.add(labeledField("Employment type", cmbAddEmploymentType), gbc);
+        addFormGridItem(card, labeledField("Employment type", cmbAddEmploymentType), 2, 5, 1, false);
 
-        // Footer Buttons
-        gbc.gridy = 8;
-        gbc.gridx = 0;
-        gbc.gridwidth = 2;
-        gbc.insets = new Insets(18, 6, 4, 6);
+        txtAddContractStartDate = createRoundedField();
+        txtAddContractEndDate = createRoundedField();
+        addContractDateSection = createContractDateSection(
+                txtAddContractStartDate, txtAddContractEndDate);
+        addContractDateSection.setVisible(false);
+        cmbAddEmploymentType.addActionListener(e -> updateContractDateVisibility(
+                cmbAddEmploymentType, addContractDateSection,
+                txtAddContractStartDate, txtAddContractEndDate, txtAddDateHired));
+        addFormGridItem(card, addContractDateSection, 0, 6, 3, false);
+
+        JLabel requiredNote = new JLabel("* Required fields");
+        requiredNote.setFont(new Font("SansSerif", Font.ITALIC, 11));
+        requiredNote.setForeground(ManagerDashboardPanel.GRAY_TEXT);
+        addFormGridItem(card, requiredNote, 0, 7, 3, false);
 
         JPanel btnRow = new JPanel();
         btnRow.setLayout(new BoxLayout(btnRow, BoxLayout.X_AXIS));
@@ -780,15 +783,30 @@ public class ManagerEmployeesPanel extends JPanel {
         rightBtns.add(btnSave);
 
         btnRow.add(rightBtns);
-        card.add(btnRow, gbc);
+        addFormGridItem(card, btnRow, 0, 8, 3, false);
 
         JPanel centerWrap = new JPanel(new GridBagLayout());
         centerWrap.setOpaque(false);
-        centerWrap.add(card);
-        view.add(centerWrap, BorderLayout.CENTER);
+        GridBagConstraints outer = new GridBagConstraints();
+        outer.gridx = 0;
+        outer.gridy = 0;
+        outer.weightx = 1.0;
+        outer.fill = GridBagConstraints.HORIZONTAL;
+        outer.anchor = GridBagConstraints.NORTH;
+        centerWrap.add(card, outer);
+
+        JScrollPane formScroll = new JScrollPane(centerWrap);
+        formScroll.setBorder(null);
+        formScroll.setOpaque(false);
+        formScroll.getViewport().setOpaque(false);
+        formScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        formScroll.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+        formScroll.getVerticalScrollBar().setUnitIncrement(18);
+        view.add(formScroll, BorderLayout.CENTER);
 
         return view;
     }
+
 
     private void openAddEmployeeForm() {
         resetAddEmployeeForm();
@@ -804,6 +822,8 @@ public class ManagerEmployeesPanel extends JPanel {
         txtAddAddress.setText("");
         txtAddEmpCode.setText("");
         txtAddDateHired.setText("");
+        txtAddContractStartDate.setText("");
+        txtAddContractEndDate.setText("");
         txtAddPosition.setText("");
         txtAddBasicSalary.setText("");
         txtAddDepartment.setText("");
@@ -822,6 +842,25 @@ public class ManagerEmployeesPanel extends JPanel {
         String salaryText = txtAddBasicSalary.getText().trim();
         String department = txtAddDepartment.getText().trim();
         String empType = (String) cmbAddEmploymentType.getSelectedItem();
+        LocalDate contractStartDate = null;
+        LocalDate contractEndDate = null;
+
+        if (SystemConstants.EMPLOYMENT_CONTRACTUAL.equals(empType)) {
+            contractStartDate = parseFlexibleDate(txtAddContractStartDate.getText().trim());
+            contractEndDate = parseFlexibleDate(txtAddContractEndDate.getText().trim());
+            if (contractStartDate == null || contractEndDate == null) {
+                JOptionPane.showMessageDialog(this,
+                        "Please select both the Contract start date and Contract end date for a contractual employee.",
+                        "Contract Dates Required", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            if (contractEndDate.isBefore(contractStartDate)) {
+                JOptionPane.showMessageDialog(this,
+                        "Contract end date cannot be earlier than the contract start date.",
+                        "Invalid Contract Period", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+        }
 
         if (firstName.isEmpty() || lastName.isEmpty() || dobText.isEmpty()
                 || contact.isEmpty() || hiredText.isEmpty() || position.isEmpty() || salaryText.isEmpty()) {
@@ -838,6 +877,12 @@ public class ManagerEmployeesPanel extends JPanel {
                     "Invalid Date", JOptionPane.WARNING_MESSAGE);
             return;
         }
+        if (dob.isAfter(LocalDate.now())) {
+            JOptionPane.showMessageDialog(this,
+                    "Date of birth cannot be in the future.",
+                    "Invalid Date of Birth", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
 
         LocalDate dateHired = parseFlexibleDate(hiredText);
         if (dateHired == null) {
@@ -846,16 +891,33 @@ public class ManagerEmployeesPanel extends JPanel {
                     "Invalid Date", JOptionPane.WARNING_MESSAGE);
             return;
         }
+        if (dateHired.isBefore(dob)) {
+            JOptionPane.showMessageDialog(this,
+                    "Date hired cannot be earlier than the employee's date of birth.",
+                    "Invalid Employment Date", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        if (SystemConstants.EMPLOYMENT_CONTRACTUAL.equals(empType)
+                && (dateHired.isBefore(contractStartDate)
+                    || dateHired.isAfter(contractEndDate))) {
+            JOptionPane.showMessageDialog(this,
+                    "Date hired must fall within the contractual employment period.",
+                    "Invalid Contract Period", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
 
         BigDecimal basicSalary;
         try {
             basicSalary = new BigDecimal(salaryText.replace(",", "").replace("₱", "").trim());
-            if (basicSalary.signum() < 0) {
+            BigDecimal normalizedSalary = basicSalary.stripTrailingZeros();
+            if (basicSalary.signum() < 0
+                    || normalizedSalary.scale() > 2
+                    || normalizedSalary.precision() - normalizedSalary.scale() > 10) {
                 throw new NumberFormatException();
             }
         } catch (NumberFormatException ex) {
             JOptionPane.showMessageDialog(this,
-                    "Please enter a valid numeric Basic salary.",
+                    "Enter a nonnegative salary with no more than 2 decimal places (maximum 10 whole-number digits).",
                     "Invalid Salary", JOptionPane.WARNING_MESSAGE);
             return;
         }
@@ -868,6 +930,8 @@ public class ManagerEmployeesPanel extends JPanel {
         newEmp.setContactNumber(contact);
         newEmp.setHomeAddress(address);
         newEmp.setDateHired(dateHired);
+        newEmp.setContractStartDate(contractStartDate);
+        newEmp.setContractEndDate(contractEndDate);
         newEmp.setPosition(position);
         newEmp.setDepartment(department.isEmpty() ? "General" : department);
         newEmp.setEmploymentStatus(empType);
@@ -903,93 +967,64 @@ public class ManagerEmployeesPanel extends JPanel {
     private JPanel buildEditEmployeeView() {
         JPanel view = new JPanel(new BorderLayout(0, 12));
         view.setOpaque(false);
-        view.setBorder(BorderFactory.createEmptyBorder(18, 24, 20, 24));
+        view.setBorder(BorderFactory.createEmptyBorder(16, 20, 18, 20));
+
+        JPanel headerBlock = new JPanel();
+        headerBlock.setOpaque(false);
+        headerBlock.setLayout(new BoxLayout(headerBlock, BoxLayout.Y_AXIS));
 
         JLabel lblHeader = new JLabel("Edit employee");
-        lblHeader.setFont(new Font("SansSerif", Font.BOLD, 32));
+        lblHeader.setFont(new Font("SansSerif", Font.BOLD, 30));
         lblHeader.setForeground(Color.BLACK);
-        view.add(lblHeader, BorderLayout.NORTH);
+        headerBlock.add(lblHeader);
+
+        JLabel lblSubtitle = new JLabel("Update the employee profile and employment details.");
+        lblSubtitle.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        lblSubtitle.setForeground(ManagerDashboardPanel.GRAY_TEXT);
+        headerBlock.add(Box.createVerticalStrut(3));
+        headerBlock.add(lblSubtitle);
+        view.add(headerBlock, BorderLayout.NORTH);
 
         RoundedPanel card = createBorderedCard(18, Color.WHITE, ManagerDashboardPanel.NAVY_DARK);
         card.setLayout(new GridBagLayout());
-        card.setBorder(BorderFactory.createEmptyBorder(20, 24, 22, 24));
-        card.setPreferredSize(new Dimension(560, 525));
-        
-        Dimension cardSize = new Dimension(560, 525);
-        card.setPreferredSize(cardSize);
-        card.setMinimumSize(cardSize);
+        card.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
 
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.weightx = 0.5;
-        gbc.insets = new Insets(4, 6, 4, 6);
+        addFormGridItem(card, formSectionTitle("Personal information"), 0, 0, 3, true);
 
-        // Section 1
-        gbc.gridx = 0;
-        gbc.gridy = 0;
-        gbc.gridwidth = 2;
-        card.add(sectionTitle("Personal information"), gbc);
-
-        gbc.gridwidth = 1;
-        gbc.gridy = 1;
-        gbc.gridx = 0;
         txtEditFirstName = createRoundedField();
-        card.add(labeledField("First name *", txtEditFirstName), gbc);
+        addFormGridItem(card, labeledField("First name *", txtEditFirstName), 0, 1, 1, false);
 
-        gbc.gridx = 1;
         txtEditLastName = createRoundedField();
-        card.add(labeledField("Last name *", txtEditLastName), gbc);
+        addFormGridItem(card, labeledField("Last name *", txtEditLastName), 1, 1, 1, false);
 
-        gbc.gridy = 2;
-        gbc.gridx = 0;
         txtEditDob = createRoundedField();
         txtEditDob.setToolTipText("MM/DD/YYYY or YYYY-MM-DD");
-        card.add(labeledField("Date of birth *", txtEditDob), gbc);
+        addFormGridItem(card, labeledField("Date of birth *", createDatePickerInput(txtEditDob)), 2, 1, 1, false);
 
-        gbc.gridx = 1;
         txtEditContact = createRoundedField();
-        card.add(labeledField("Contact number *", txtEditContact), gbc);
+        addFormGridItem(card, labeledField("Contact number *", txtEditContact), 0, 2, 1, false);
 
-        gbc.gridy = 3;
-        gbc.gridx = 0;
-        gbc.gridwidth = 2;
         txtEditAddress = createRoundedField();
-        card.add(labeledField("Home address", txtEditAddress), gbc);
+        addFormGridItem(card, labeledField("Home address", txtEditAddress), 1, 2, 2, false);
 
-        // Section 2
-        gbc.gridy = 4;
-        gbc.gridx = 0;
-        gbc.gridwidth = 2;
-        gbc.insets = new Insets(14, 6, 4, 6);
-        card.add(sectionTitle("Employment details"), gbc);
+        addFormGridItem(card, formSectionTitle("Employment details"), 0, 3, 3, true);
 
-        gbc.insets = new Insets(4, 6, 4, 6);
-        gbc.gridwidth = 1;
-        gbc.gridy = 5;
-        gbc.gridx = 0;
         txtEditEmpCode = createRoundedField();
-        card.add(labeledField("Employee ID", txtEditEmpCode), gbc);
+        addFormGridItem(card, labeledField("Employee ID", txtEditEmpCode), 0, 4, 1, false);
 
-        gbc.gridx = 1;
         txtEditDateHired = createRoundedField();
         txtEditDateHired.setToolTipText("MM/DD/YYYY or YYYY-MM-DD");
-        card.add(labeledField("Date hired *", txtEditDateHired), gbc);
+        addFormGridItem(card, labeledField("Date hired *", createDatePickerInput(txtEditDateHired)), 1, 4, 1, false);
 
-        gbc.gridy = 6;
-        gbc.gridx = 0;
         txtEditPosition = createRoundedField();
-        card.add(labeledField("Position *", txtEditPosition), gbc);
+        addFormGridItem(card, labeledField("Position *", txtEditPosition), 2, 4, 1, false);
 
-        gbc.gridx = 1;
         txtEditDepartment = createRoundedField();
-        card.add(labeledField("Department", txtEditDepartment), gbc);
+        addFormGridItem(card, labeledField("Department", txtEditDepartment), 0, 5, 1, false);
 
-        gbc.gridy = 7;
-        gbc.gridx = 0;
         txtEditBasicSalary = createRoundedField();
-        card.add(labeledField("Basic salary *", txtEditBasicSalary), gbc);
+        addFormGridItem(card, labeledField("Basic salary *", txtEditBasicSalary), 1, 5, 1, false);
 
-        gbc.gridx = 1;
         cmbEditEmploymentType = new JComboBox<>(new String[] {
                 SystemConstants.EMPLOYMENT_REGULAR,
                 SystemConstants.EMPLOYMENT_CONTRACTUAL
@@ -997,13 +1032,17 @@ public class ManagerEmployeesPanel extends JPanel {
         cmbEditEmploymentType.setFont(new Font("SansSerif", Font.PLAIN, 12));
         cmbEditEmploymentType.setBackground(Color.WHITE);
         cmbEditEmploymentType.setPreferredSize(new Dimension(210, 32));
-        card.add(labeledField("Employment type", cmbEditEmploymentType), gbc);
+        addFormGridItem(card, labeledField("Employment type", cmbEditEmploymentType), 2, 5, 1, false);
 
-     // Footer Buttons
-        gbc.gridy = 8;
-        gbc.gridx = 0;
-        gbc.gridwidth = 2;
-        gbc.insets = new Insets(18, 6, 4, 6);
+        txtEditContractStartDate = createRoundedField();
+        txtEditContractEndDate = createRoundedField();
+        editContractDateSection = createContractDateSection(
+                txtEditContractStartDate, txtEditContractEndDate);
+        editContractDateSection.setVisible(false);
+        cmbEditEmploymentType.addActionListener(e -> updateContractDateVisibility(
+                cmbEditEmploymentType, editContractDateSection,
+                txtEditContractStartDate, txtEditContractEndDate, txtEditDateHired));
+        addFormGridItem(card, editContractDateSection, 0, 6, 3, false);
 
         JPanel btnRow = new JPanel();
         btnRow.setLayout(new BoxLayout(btnRow, BoxLayout.X_AXIS));
@@ -1045,15 +1084,30 @@ public class ManagerEmployeesPanel extends JPanel {
         rightBtns.add(btnSave);
 
         btnRow.add(rightBtns);
-        card.add(btnRow, gbc);
+        addFormGridItem(card, btnRow, 0, 7, 3, false);
 
         JPanel centerWrap = new JPanel(new GridBagLayout());
         centerWrap.setOpaque(false);
-        centerWrap.add(card);
-        view.add(centerWrap, BorderLayout.CENTER);
+        GridBagConstraints outer = new GridBagConstraints();
+        outer.gridx = 0;
+        outer.gridy = 0;
+        outer.weightx = 1.0;
+        outer.fill = GridBagConstraints.HORIZONTAL;
+        outer.anchor = GridBagConstraints.NORTH;
+        centerWrap.add(card, outer);
+
+        JScrollPane formScroll = new JScrollPane(centerWrap);
+        formScroll.setBorder(null);
+        formScroll.setOpaque(false);
+        formScroll.getViewport().setOpaque(false);
+        formScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        formScroll.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+        formScroll.getVerticalScrollBar().setUnitIncrement(18);
+        view.add(formScroll, BorderLayout.CENTER);
 
         return view;
     }
+
 
     private void openEditEmployeeForm(Employee emp) {
         if (emp == null) {
@@ -1067,6 +1121,10 @@ public class ManagerEmployeesPanel extends JPanel {
         txtEditAddress.setText(emp.getHomeAddress() != null ? emp.getHomeAddress() : "");
         txtEditEmpCode.setText(getDisplayCode(emp));
         txtEditDateHired.setText(emp.getDateHired() != null ? emp.getDateHired().format(INPUT_DATE_FORMAT) : "");
+        txtEditContractStartDate.setText(emp.getContractStartDate() != null
+                ? emp.getContractStartDate().format(INPUT_DATE_FORMAT) : "");
+        txtEditContractEndDate.setText(emp.getContractEndDate() != null
+                ? emp.getContractEndDate().format(INPUT_DATE_FORMAT) : "");
         txtEditPosition.setText(emp.getPosition() != null ? emp.getPosition() : "");
         txtEditDepartment.setText(emp.getDepartment() != null ? emp.getDepartment() : "");
         txtEditBasicSalary.setText(emp.getBasicSalary() != null ? emp.getBasicSalary().toPlainString() : "0.00");
@@ -1096,6 +1154,25 @@ public class ManagerEmployeesPanel extends JPanel {
         String department = txtEditDepartment.getText().trim();
         String salaryText = txtEditBasicSalary.getText().trim();
         String empType = (String) cmbEditEmploymentType.getSelectedItem();
+        LocalDate contractStartDate = null;
+        LocalDate contractEndDate = null;
+
+        if (SystemConstants.EMPLOYMENT_CONTRACTUAL.equals(empType)) {
+            contractStartDate = parseFlexibleDate(txtEditContractStartDate.getText().trim());
+            contractEndDate = parseFlexibleDate(txtEditContractEndDate.getText().trim());
+            if (contractStartDate == null || contractEndDate == null) {
+                JOptionPane.showMessageDialog(this,
+                        "Please select both the Contract start date and Contract end date for a contractual employee.",
+                        "Contract Dates Required", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            if (contractEndDate.isBefore(contractStartDate)) {
+                JOptionPane.showMessageDialog(this,
+                        "Contract end date cannot be earlier than the contract start date.",
+                        "Invalid Contract Period", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+        }
 
         if (firstName.isEmpty() || lastName.isEmpty() || dobText.isEmpty()
                 || contact.isEmpty() || hiredText.isEmpty() || position.isEmpty() || salaryText.isEmpty()) {
@@ -1141,6 +1218,8 @@ public class ManagerEmployeesPanel extends JPanel {
         editingEmployee.setContactNumber(contact);
         editingEmployee.setHomeAddress(address);
         editingEmployee.setDateHired(dateHired);
+        editingEmployee.setContractStartDate(contractStartDate);
+        editingEmployee.setContractEndDate(contractEndDate);
         editingEmployee.setPosition(position);
         editingEmployee.setDepartment(department.isEmpty() ? "General" : department);
         editingEmployee.setEmploymentStatus(empType);
@@ -1205,6 +1284,270 @@ public class ManagerEmployeesPanel extends JPanel {
     // =====================================================================
     // FORM & TABLE HELPERS
     // =====================================================================
+
+    private JPanel createDatePickerInput(JTextField field) {
+        JPanel wrapper = new JPanel(new BorderLayout(5, 0));
+        wrapper.setOpaque(false);
+        field.setToolTipText("Enter MM/DD/YYYY or choose a date from the calendar.");
+
+        JButton calendarButton = new JButton("...");
+        calendarButton.setFont(new Font("SansSerif", Font.BOLD, 13));
+        calendarButton.setToolTipText("Choose date from calendar");
+        calendarButton.setPreferredSize(new Dimension(38, 32));
+        calendarButton.setFocusPainted(false);
+        calendarButton.addActionListener(e -> showDatePicker(field));
+
+        wrapper.add(field, BorderLayout.CENTER);
+        wrapper.add(calendarButton, BorderLayout.EAST);
+        return wrapper;
+    }
+
+    private JPanel createContractDateSection(JTextField startField, JTextField endField) {
+        JPanel section = new JPanel();
+        section.setOpaque(false);
+        section.setLayout(new BoxLayout(section, BoxLayout.Y_AXIS));
+        section.add(sectionTitle("Contract period (required for contractual employees)"));
+        section.add(Box.createVerticalStrut(7));
+
+        JPanel dateRow = new JPanel(new GridLayout(1, 2, 12, 0));
+        dateRow.setOpaque(false);
+        dateRow.add(labeledField("Contract start date *", createDatePickerInput(startField)));
+        dateRow.add(labeledField("Contract end date *", createDatePickerInput(endField)));
+        section.add(dateRow);
+        return section;
+    }
+
+    private void updateContractDateVisibility(JComboBox<String> employmentType,
+            JPanel dateSection, JTextField startField, JTextField endField,
+            JTextField dateHiredField) {
+        boolean contractual = SystemConstants.EMPLOYMENT_CONTRACTUAL
+                .equals(employmentType.getSelectedItem());
+        dateSection.setVisible(contractual);
+
+        if (!contractual) {
+            startField.setText("");
+            endField.setText("");
+        } else if (startField.getText().trim().isEmpty()) {
+            // Contract commencement commonly matches the employee's hire date.
+            LocalDate hireDate = parseFlexibleDate(dateHiredField.getText().trim());
+            if (hireDate != null) {
+                startField.setText(hireDate.format(INPUT_DATE_FORMAT));
+            }
+        }
+        if (dateSection.getParent() != null) {
+            dateSection.getParent().revalidate();
+            dateSection.getParent().repaint();
+        }
+    }
+
+    private void showDatePicker(JTextField targetField) {
+        LocalDate currentValue = parseFlexibleDate(targetField.getText().trim());
+        boolean birthDateField = targetField == txtAddDob || targetField == txtEditDob;
+
+        int minimumYear = 1900;
+        int maximumYear = birthDateField
+                ? LocalDate.now().getYear()
+                : LocalDate.now().getYear() + 50;
+
+        LocalDate initialDate = currentValue != null ? currentValue : LocalDate.now();
+        int initialYear = Math.max(minimumYear, Math.min(maximumYear, initialDate.getYear()));
+        YearMonth[] displayedMonth = { YearMonth.of(initialYear, initialDate.getMonthValue()) };
+        boolean[] syncingSelectors = { false };
+
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        JDialog dialog = new JDialog(owner, "Select date", Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
+        dialog.setLayout(new BorderLayout(8, 8));
+
+        // Header with quick month/year navigation. The year is directly editable,
+        // so choosing an older birth year does not require repeated month scrolling.
+        JPanel topPanel = new JPanel(new BorderLayout(6, 6));
+        topPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 4, 10));
+
+        JPanel navigationBar = new JPanel(new BorderLayout(8, 0));
+        JButton previousMonth = new JButton("<");
+        JButton nextMonth = new JButton(">");
+        JLabel monthLabel = new JLabel("", SwingConstants.CENTER);
+        monthLabel.setFont(new Font("SansSerif", Font.BOLD, 14));
+        previousMonth.setToolTipText("Previous month");
+        nextMonth.setToolTipText("Next month");
+        navigationBar.add(previousMonth, BorderLayout.WEST);
+        navigationBar.add(monthLabel, BorderLayout.CENTER);
+        navigationBar.add(nextMonth, BorderLayout.EAST);
+
+        JPanel selectorBar = new JPanel(new FlowLayout(FlowLayout.CENTER, 7, 0));
+        JLabel monthCaption = new JLabel("Month");
+        JLabel yearCaption = new JLabel("Year");
+        monthCaption.setFont(new Font("SansSerif", Font.PLAIN, 11));
+        yearCaption.setFont(new Font("SansSerif", Font.PLAIN, 11));
+
+        String[] monthNames = new String[12];
+        for (Month month : Month.values()) {
+            monthNames[month.getValue() - 1] = month.getDisplayName(TextStyle.FULL, Locale.ENGLISH);
+        }
+        JComboBox<String> monthSelector = new JComboBox<>(monthNames);
+        monthSelector.setPreferredSize(new Dimension(128, 28));
+        monthSelector.setToolTipText("Jump directly to a month");
+
+        JSpinner yearSelector = new JSpinner(
+                new javax.swing.SpinnerNumberModel(initialYear, minimumYear, maximumYear, 1));
+        JSpinner.NumberEditor yearEditor = new JSpinner.NumberEditor(yearSelector, "####");
+        yearEditor.getTextField().setColumns(5);
+        yearEditor.getTextField().setHorizontalAlignment(SwingConstants.CENTER);
+        yearSelector.setEditor(yearEditor);
+        yearSelector.setPreferredSize(new Dimension(88, 28));
+        yearSelector.setToolTipText("Type a year directly or use the arrows");
+
+        selectorBar.add(monthCaption);
+        selectorBar.add(monthSelector);
+        selectorBar.add(yearCaption);
+        selectorBar.add(yearSelector);
+
+        topPanel.add(navigationBar, BorderLayout.NORTH);
+        topPanel.add(selectorBar, BorderLayout.SOUTH);
+        dialog.add(topPanel, BorderLayout.NORTH);
+
+        JPanel calendarBody = new JPanel(new BorderLayout(0, 5));
+        calendarBody.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 10));
+        JPanel weekdayHeader = new JPanel(new GridLayout(1, 7, 3, 3));
+        String[] weekdays = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+        for (String weekday : weekdays) {
+            JLabel label = new JLabel(weekday, SwingConstants.CENTER);
+            label.setFont(new Font("SansSerif", Font.BOLD, 11));
+            weekdayHeader.add(label);
+        }
+        calendarBody.add(weekdayHeader, BorderLayout.NORTH);
+
+        JPanel daysPanel = new JPanel(new GridLayout(6, 7, 4, 4));
+        calendarBody.add(daysPanel, BorderLayout.CENTER);
+        dialog.add(calendarBody, BorderLayout.CENTER);
+
+        Runnable[] renderCalendar = new Runnable[1];
+        renderCalendar[0] = () -> {
+            syncingSelectors[0] = true;
+            monthSelector.setSelectedIndex(displayedMonth[0].getMonthValue() - 1);
+            yearSelector.setValue(displayedMonth[0].getYear());
+            syncingSelectors[0] = false;
+
+            monthLabel.setText(displayedMonth[0].format(
+                    DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)));
+            previousMonth.setEnabled(displayedMonth[0].isAfter(YearMonth.of(minimumYear, 1)));
+            nextMonth.setEnabled(displayedMonth[0].isBefore(YearMonth.of(maximumYear, 12)));
+            daysPanel.removeAll();
+
+            LocalDate firstDay = displayedMonth[0].atDay(1);
+            int leadingBlanks = firstDay.getDayOfWeek().getValue() - 1;
+            int daysInMonth = displayedMonth[0].lengthOfMonth();
+
+            for (int cell = 0; cell < 42; cell++) {
+                int day = cell - leadingBlanks + 1;
+                if (day < 1 || day > daysInMonth) {
+                    daysPanel.add(new JLabel(""));
+                    continue;
+                }
+
+                LocalDate date = displayedMonth[0].atDay(day);
+                JButton dayButton = new JButton(String.valueOf(day));
+                dayButton.setMargin(new Insets(2, 2, 2, 2));
+                dayButton.setFocusPainted(false);
+                dayButton.setFont(new Font("SansSerif", Font.PLAIN, 11));
+                if (date.equals(currentValue)) {
+                    dayButton.setBackground(new Color(190, 218, 240));
+                } else if (date.equals(LocalDate.now())) {
+                    dayButton.setBackground(new Color(231, 239, 247));
+                }
+                dayButton.addActionListener(e -> {
+                    targetField.setText(date.format(INPUT_DATE_FORMAT));
+                    dialog.dispose();
+                });
+                daysPanel.add(dayButton);
+            }
+
+            daysPanel.revalidate();
+            daysPanel.repaint();
+        };
+
+        monthSelector.addActionListener(e -> {
+            if (!syncingSelectors[0] && monthSelector.getSelectedIndex() >= 0) {
+                displayedMonth[0] = displayedMonth[0].withMonth(monthSelector.getSelectedIndex() + 1);
+                renderCalendar[0].run();
+            }
+        });
+
+        yearSelector.addChangeListener(e -> {
+            if (!syncingSelectors[0]) {
+                displayedMonth[0] = displayedMonth[0].withYear((Integer) yearSelector.getValue());
+                renderCalendar[0].run();
+            }
+        });
+
+        previousMonth.addActionListener(e -> {
+            if (displayedMonth[0].isAfter(YearMonth.of(minimumYear, 1))) {
+                displayedMonth[0] = displayedMonth[0].minusMonths(1);
+                renderCalendar[0].run();
+            }
+        });
+
+        nextMonth.addActionListener(e -> {
+            if (displayedMonth[0].isBefore(YearMonth.of(maximumYear, 12))) {
+                displayedMonth[0] = displayedMonth[0].plusMonths(1);
+                renderCalendar[0].run();
+            }
+        });
+
+        JPanel bottomBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 4));
+        JButton todayButton = new JButton("Today");
+        JButton clearButton = new JButton("Clear");
+        JButton cancelButton = new JButton("Cancel");
+        todayButton.addActionListener(e -> {
+            LocalDate today = LocalDate.now();
+            if (today.getYear() <= maximumYear && today.getYear() >= minimumYear) {
+                targetField.setText(today.format(INPUT_DATE_FORMAT));
+                dialog.dispose();
+            }
+        });
+        clearButton.addActionListener(e -> {
+            targetField.setText("");
+            dialog.dispose();
+        });
+        cancelButton.addActionListener(e -> dialog.dispose());
+        bottomBar.add(todayButton);
+        bottomBar.add(clearButton);
+        bottomBar.add(cancelButton);
+        bottomBar.setBorder(BorderFactory.createEmptyBorder(0, 8, 6, 8));
+        dialog.add(bottomBar, BorderLayout.SOUTH);
+
+        renderCalendar[0].run();
+        dialog.setSize(410, 425);
+        dialog.setResizable(false);
+        dialog.setLocationRelativeTo(this);
+        dialog.setVisible(true);
+    }
+
+    private void addFormGridItem(JPanel card, Component component,
+            int column, int row, int columnSpan, boolean isSectionHeader) {
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.gridx = column;
+        gbc.gridy = row;
+        gbc.gridwidth = columnSpan;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.weightx = columnSpan;
+        gbc.anchor = GridBagConstraints.WEST;
+        gbc.insets = isSectionHeader
+                ? new Insets(12, 8, 4, 8)
+                : new Insets(5, 8, 5, 8);
+        card.add(component, gbc);
+    }
+
+    private JLabel formSectionTitle(String text) {
+        JLabel label = new JLabel(text);
+        label.setFont(new Font("SansSerif", Font.BOLD, 14));
+        label.setForeground(ManagerDashboardPanel.NAVY_DARK);
+        label.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, ManagerDashboardPanel.LINE_LIGHT),
+                BorderFactory.createEmptyBorder(0, 0, 6, 0)));
+        return label;
+    }
 
     private JLabel sectionTitle(String text) {
         JLabel lbl = new JLabel(text);

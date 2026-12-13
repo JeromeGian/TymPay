@@ -152,6 +152,94 @@ public class EmployeeRequestDAO {
                 EmployeeRequest.STATUS_REJECTED, managerRemarks);
     }
 
+    /**
+     * Approves an Overtime or Time Correction request and applies its attendance
+     * effect in the same transaction. A failure in either operation rolls back both.
+     */
+    public boolean approveRequestAndApplyAttendance(
+            int requestId, int reviewerUserId, String managerRemarks,
+            AttendanceDAO attendanceDAO) throws SQLException {
+        if (requestId <= 0 || reviewerUserId <= 0 || attendanceDAO == null) {
+            throw new IllegalArgumentException("A valid request, Manager and attendance DAO are required.");
+        }
+
+        try (Connection conn = DBConnection.getConnection()) {
+            boolean originalAutoCommit = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                String managerSql = "SELECT user_id FROM system_users "
+                        + "WHERE user_id = ? AND user_role = 'Manager' "
+                        + "AND account_status = 'Active' FOR UPDATE";
+                try (PreparedStatement manager = conn.prepareStatement(managerSql)) {
+                    manager.setInt(1, reviewerUserId);
+                    try (ResultSet rs = manager.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new IllegalStateException("Only an active Manager can approve this request.");
+                        }
+                    }
+                }
+
+                EmployeeRequest request;
+                String lockSql = "SELECT * FROM employee_requests WHERE request_id = ? FOR UPDATE";
+                try (PreparedStatement lock = conn.prepareStatement(lockSql)) {
+                    lock.setInt(1, requestId);
+                    try (ResultSet rs = lock.executeQuery()) {
+                        if (!rs.next()) {
+                            conn.rollback();
+                            return false;
+                        }
+                        request = mapRequest(rs);
+                    }
+                }
+
+                if (!EmployeeRequest.STATUS_PENDING.equals(request.getRequestStatus())) {
+                    conn.rollback();
+                    return false;
+                }
+                if (request.getRequestDate() == null) {
+                    throw new IllegalStateException("The request has no valid attendance date.");
+                }
+
+                Date requestDate = Date.valueOf(request.getRequestDate());
+                if (EmployeeRequest.TYPE_OVERTIME.equals(request.getRequestType())) {
+                    attendanceDAO.applyOvertimeApproval(
+                            conn, request.getEmployeeId(), requestDate, request.getOvertimeHours());
+                } else if (EmployeeRequest.TYPE_TIME_CORRECTION.equals(request.getRequestType())) {
+                    Time correctedIn = request.getCorrectedTimeIn() == null
+                            ? null : Time.valueOf(request.getCorrectedTimeIn());
+                    Time correctedOut = request.getCorrectedTimeOut() == null
+                            ? null : Time.valueOf(request.getCorrectedTimeOut());
+                    attendanceDAO.applyTimeCorrection(
+                            conn, request.getEmployeeId(), requestDate, correctedIn, correctedOut);
+                } else {
+                    throw new IllegalStateException("Unsupported employee adjustment request type.");
+                }
+
+                String updateSql = "UPDATE employee_requests SET request_status = ?, "
+                        + "reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP, manager_remarks = ? "
+                        + "WHERE request_id = ? AND request_status = ?";
+                try (PreparedStatement update = conn.prepareStatement(updateSql)) {
+                    update.setString(1, EmployeeRequest.STATUS_APPROVED);
+                    update.setInt(2, reviewerUserId);
+                    update.setString(3, managerRemarks == null ? null : managerRemarks.trim());
+                    update.setInt(4, requestId);
+                    update.setString(5, EmployeeRequest.STATUS_PENDING);
+                    if (update.executeUpdate() != 1) {
+                        throw new SQLException("The request was no longer pending during approval.");
+                    }
+                }
+
+                conn.commit();
+                return true;
+            } catch (SQLException | RuntimeException ex) {
+                conn.rollback();
+                throw ex;
+            } finally {
+                conn.setAutoCommit(originalAutoCommit);
+            }
+        }
+    }
+
     private boolean updateRequestStatus(int requestId, int reviewerUserId,
                                         String status, String managerRemarks)
             throws SQLException {

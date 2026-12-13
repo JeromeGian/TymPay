@@ -118,13 +118,15 @@ public class EmployeeTimesheetPanel extends JPanel {
         attendanceTable.getColumnModel().getColumn(1).setCellRenderer(centered);
         attendanceTable.getColumnModel().getColumn(2).setCellRenderer(centered);
         attendanceTable.getColumnModel().getColumn(3).setCellRenderer(centered);
-        attendanceTable.getColumnModel().getColumn(4).setCellRenderer(new StatusRenderer());
+        attendanceTable.getColumnModel().getColumn(4).setCellRenderer(centered);
+        attendanceTable.getColumnModel().getColumn(5).setCellRenderer(new StatusRenderer());
 
-        attendanceTable.getColumnModel().getColumn(0).setPreferredWidth(135);
-        attendanceTable.getColumnModel().getColumn(1).setPreferredWidth(170);
-        attendanceTable.getColumnModel().getColumn(2).setPreferredWidth(170);
-        attendanceTable.getColumnModel().getColumn(3).setPreferredWidth(105);
-        attendanceTable.getColumnModel().getColumn(4).setPreferredWidth(145);
+        attendanceTable.getColumnModel().getColumn(0).setPreferredWidth(115);
+        attendanceTable.getColumnModel().getColumn(1).setPreferredWidth(135);
+        attendanceTable.getColumnModel().getColumn(2).setPreferredWidth(135);
+        attendanceTable.getColumnModel().getColumn(3).setPreferredWidth(95);
+        attendanceTable.getColumnModel().getColumn(4).setPreferredWidth(70);
+        attendanceTable.getColumnModel().getColumn(5).setPreferredWidth(125);
 
         JScrollPane scrollPane = new JScrollPane(attendanceTable);
         scrollPane.setBounds(0, 0, 744, 222);
@@ -189,7 +191,7 @@ public class EmployeeTimesheetPanel extends JPanel {
 
     private static class TimesheetTableModel extends AbstractTableModel {
         private static final long serialVersionUID = 1L;
-        private final String[] columns = {"Date", "Time In", "Time Out", "Hours", "Status"};
+        private final String[] columns = {"Date", "Time In", "Time Out", "Regular Hrs", "OT Hrs", "Status"};
         private List<Attendance> records = new ArrayList<>();
 
         void setRecords(List<Attendance> records) {
@@ -225,6 +227,11 @@ public class EmployeeTimesheetPanel extends JPanel {
                 case 3:
                     return String.format(Locale.ENGLISH, "%.2f", record.getTotalWorkingHours());
                 case 4:
+                    return String.format(Locale.ENGLISH, "%.2f", record.getOvertimeHours());
+                case 5:
+                    if (record.getOvertimeHours() > 0 && record.getTimeIn() == null) {
+                        return "Overtime";
+                    }
                     return record.getAttendanceStatus() == null ? "—" : record.getAttendanceStatus();
                 default:
                     return "";

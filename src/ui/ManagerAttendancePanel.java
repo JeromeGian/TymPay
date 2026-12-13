@@ -16,6 +16,8 @@ import java.awt.Rectangle;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -163,6 +165,15 @@ public class ManagerAttendancePanel extends JPanel {
 
         JPanel topRightBox = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 6));
         topRightBox.setOpaque(false);
+
+        ManagerDashboardPanel.RoundedButton btnFinalizeAbsences =
+                new ManagerDashboardPanel.RoundedButton(
+                        "Finalize absences", ManagerDashboardPanel.NAVY_DARK, Color.WHITE, 16);
+        btnFinalizeAbsences.setFont(new Font("SansSerif", Font.BOLD, 12));
+        btnFinalizeAbsences.setMargin(new Insets(0, 10, 0, 10));
+        btnFinalizeAbsences.setPreferredSize(new Dimension(145, 36));
+        btnFinalizeAbsences.addActionListener(e -> handleFinalizeAbsences());
+        topRightBox.add(btnFinalizeAbsences);
 
         ManagerDashboardPanel.RoundedButton btnViewAttendance =
                 new ManagerDashboardPanel.RoundedButton(
@@ -585,15 +596,88 @@ public class ManagerAttendancePanel extends JPanel {
                         "Request " + (approve ? "Approved" : "Rejected"),
                         JOptionPane.INFORMATION_MESSAGE);
             } else {
-                String msg = approve && EmployeeRequest.TYPE_LEAVE.equals(item.getRequestType())
-                        ? "Unable to approve leave request. Verify the employee has sufficient leave balance credits."
-                        : "Unable to process this request. It may have already been reviewed.";
+                String msg = "Unable to process this request. It may have already been reviewed or is no longer pending. Refresh the request list and try again.";
                 JOptionPane.showMessageDialog(this, msg, "Action Failed", JOptionPane.WARNING_MESSAGE);
             }
+        } catch (IllegalStateException ex) {
+            JOptionPane.showMessageDialog(this,
+                    ex.getMessage(),
+                    "Approval blocked", JOptionPane.WARNING_MESSAGE);
+        } catch (SQLException ex) {
+            ex.printStackTrace();
+            JOptionPane.showMessageDialog(this,
+                    "A database error prevented the request from being processed:\n" + ex.getMessage(),
+                    "Database Error", JOptionPane.ERROR_MESSAGE);
         } catch (Exception ex) {
             ex.printStackTrace();
             JOptionPane.showMessageDialog(this,
-                    "Error updating request: " + ex.getMessage(),
+                    "Unexpected error while updating the request: " + ex.getMessage(),
+                    "Request Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void handleFinalizeAbsences() {
+        if (currentUser == null || currentUser.getUserId() <= 0) {
+            JOptionPane.showMessageDialog(this,
+                    "Your Manager session could not be verified. Please log in again.",
+                    "Authorization Error", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        LocalDate suggested = LocalDate.now().minusDays(1);
+        while (suggested.getDayOfWeek() == java.time.DayOfWeek.SATURDAY
+                || suggested.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) {
+            suggested = suggested.minusDays(1);
+        }
+
+        String input = JOptionPane.showInputDialog(this,
+                "Enter a completed workday using YYYY-MM-DD.\n"
+                + "Only use a date when employees were scheduled to work.\n"
+                + "Public holidays are not yet configured in TymPay.",
+                suggested.toString());
+        if (input == null) {
+            return;
+        }
+
+        final LocalDate targetDate;
+        try {
+            targetDate = LocalDate.parse(input.trim());
+        } catch (DateTimeParseException ex) {
+            JOptionPane.showMessageDialog(this,
+                    "Please enter a valid date in YYYY-MM-DD format.",
+                    "Invalid Date", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        int confirm = JOptionPane.showConfirmDialog(this,
+                "Finalize attendance for " + targetDate + "?\n\n"
+                + "Employees with no attendance record will be marked Absent.\n"
+                + "Existing attendance and approved leave records will be preserved.",
+                "Confirm Absence Finalization", JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE);
+        if (confirm != JOptionPane.YES_OPTION) {
+            return;
+        }
+
+        try {
+            int created = attendanceService.finalizeAbsencesForDate(
+                    targetDate, currentUser.getUserId());
+            if (onDataChanged != null) {
+                onDataChanged.run();
+            } else {
+                records = attendanceService.getTodayAll();
+                refreshAll();
+            }
+            JOptionPane.showMessageDialog(this,
+                    created + " employee(s) marked Absent for " + targetDate + ".",
+                    "Attendance Finalized", JOptionPane.INFORMATION_MESSAGE);
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(),
+                    "Finalization Blocked", JOptionPane.WARNING_MESSAGE);
+        } catch (SQLException ex) {
+            ex.printStackTrace();
+            JOptionPane.showMessageDialog(this,
+                    "Unable to finalize attendance: " + ex.getMessage(),
                     "Database Error", JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -642,6 +726,7 @@ public class ManagerAttendancePanel extends JPanel {
                 SystemConstants.STATUS_PRESENT,
                 SystemConstants.STATUS_LATE,
                 SystemConstants.STATUS_ABSENT,
+                "Not Recorded",
                 ManagerDashboardPanel.STATUS_OVERTIME,
                 SystemConstants.STATUS_ON_LEAVE
         });

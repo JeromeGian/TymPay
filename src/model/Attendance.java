@@ -10,6 +10,9 @@ public class Attendance {
     private Time timeIn;
     private Time timeOut;
     private double totalWorkingHours;
+    private double totalHours;
+    private double overtimeHours;
+    private int lateMinutes;
     private String attendanceStatus;
     private String employeeName; // from the employees table (for manager screens)
 
@@ -32,6 +35,15 @@ public class Attendance {
 
     public double getTotalWorkingHours() { return totalWorkingHours; }
     public void setTotalWorkingHours(double totalWorkingHours) { this.totalWorkingHours = totalWorkingHours; }
+
+    public double getTotalHours() { return totalHours; }
+    public void setTotalHours(double totalHours) { this.totalHours = totalHours; }
+
+    public double getOvertimeHours() { return overtimeHours; }
+    public void setOvertimeHours(double overtimeHours) { this.overtimeHours = overtimeHours; }
+
+    public int getLateMinutes() { return lateMinutes; }
+    public void setLateMinutes(int lateMinutes) { this.lateMinutes = lateMinutes; }
 
     public String getAttendanceStatus() { return attendanceStatus; }
     public void setAttendanceStatus(String attendanceStatus) { this.attendanceStatus = attendanceStatus; }

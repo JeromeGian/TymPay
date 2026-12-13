@@ -48,6 +48,8 @@ CREATE TABLE employees (
     department VARCHAR(100) NULL,
     employment_status ENUM('Regular', 'Contractual')
         NOT NULL DEFAULT 'Regular',
+    contract_start_date DATE NULL,
+    contract_end_date DATE NULL,
     employee_status ENUM('Active', 'Inactive')
         NOT NULL DEFAULT 'Active',
     basic_salary DECIMAL(12,2) NOT NULL DEFAULT 0.00,
@@ -58,6 +60,13 @@ CREATE TABLE employees (
 
     CONSTRAINT chk_employees_salary_nonneg
         CHECK (basic_salary >= 0.00),
+
+    CONSTRAINT chk_employees_contract_dates
+        CHECK (
+            contract_start_date IS NULL
+            OR contract_end_date IS NULL
+            OR contract_end_date >= contract_start_date
+        ),
 
     CONSTRAINT fk_employees_shift
         FOREIGN KEY (shift_id)
@@ -110,6 +119,40 @@ SELECT
     last_login,
     created_at
 FROM system_users;
+
+
+-- =====================================================
+-- 2A. PASSWORD / EMPLOYEE PIN RESET REQUESTS
+-- =====================================================
+-- Stores account recovery requests submitted from the login screen.
+-- Managers review requests before credentials are reset.
+
+CREATE TABLE password_reset_requests (
+    request_id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    submitted_email VARCHAR(254) NULL,
+    request_status ENUM('Pending', 'Completed', 'Rejected')
+        NOT NULL DEFAULT 'Pending',
+    requested_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reviewed_by INT NULL,
+    reviewed_at DATETIME NULL,
+    manager_remarks VARCHAR(500) NULL,
+
+    CONSTRAINT fk_password_reset_user
+        FOREIGN KEY (user_id)
+        REFERENCES system_users(user_id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_password_reset_reviewer
+        FOREIGN KEY (reviewed_by)
+        REFERENCES system_users(user_id)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL
+);
+
+CREATE INDEX idx_password_reset_status_date
+    ON password_reset_requests (request_status, requested_at);
 
 
 -- =====================================================
@@ -575,6 +618,29 @@ VALUES
 ('SLW', 'Special Leave for Women', 30.00, 'Per Event', 'Special Leave for Women'),
 ('VAWC', 'VAWC', 10.00, 'Per Event', 'Violence Against Women and Their Children Leave'),
 ('ADL', 'Adoption', 60.00, 'Per Event', 'Adoption Leave');
+
+
+-- =====================================================
+-- INITIAL ANNUAL LEAVE BALANCES FOR SEEDED EMPLOYEES
+-- =====================================================
+-- Per Event leave types are intentionally excluded here.
+-- Their credits depend on eligibility and a qualifying event.
+INSERT INTO leave_balances (
+    employee_id,
+    leave_type_id,
+    leave_year,
+    total_leave_credits,
+    used_leave_credits
+)
+SELECT
+    e.employee_id,
+    lt.leave_type_id,
+    YEAR(CURDATE()),
+    lt.total_days,
+    0.00
+FROM employees e
+CROSS JOIN leave_types lt
+WHERE lt.leave_period = 'Annual';
 
 
 -- =====================================================

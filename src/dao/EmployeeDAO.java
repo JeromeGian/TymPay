@@ -22,6 +22,7 @@ import model.SystemConstants;
 public class EmployeeDAO {
 
     private final UserDAO userDAO = new UserDAO();
+    private final LeaveBalanceDAO leaveBalanceDAO = new LeaveBalanceDAO();
 
     public Employee findById(int employeeId) {
         String sql = "SELECT * FROM employees WHERE employee_id = ?";
@@ -110,21 +111,45 @@ public class EmployeeDAO {
         return list;
     }
 
-    /** Creates an employee record and corresponding system_users login account. */
+    /**
+     * Creates an employee, their Employee login, and their Annual leave balances
+     * as one database transaction. If any part fails, all three operations roll back.
+     */
     public String addEmployee(Employee emp, int employeePin) {
-        LocalDate effectiveHireDate = (emp.getDateHired() != null) ? emp.getDateHired() : LocalDate.now();
-        String employmentType = (emp.getEmploymentStatus() != null && !emp.getEmploymentStatus().isBlank())
-                ? emp.getEmploymentStatus()
-                : SystemConstants.EMPLOYMENT_REGULAR;
-        String accountStatus = (emp.getEmployeeStatus() != null && !emp.getEmployeeStatus().isBlank())
-                ? emp.getEmployeeStatus()
-                : SystemConstants.ACCOUNT_ACTIVE;
+        String validationError = validateNewEmployee(emp, employeePin);
+        if (validationError != null) {
+            System.err.println("Employee creation validation failed: " + validationError);
+            return null;
+        }
+
+        // Normalize user-entered strings before saving them.
+        emp.setFirstName(emp.getFirstName().trim());
+        emp.setLastName(emp.getLastName().trim());
+        emp.setMiddleName(trimToNull(emp.getMiddleName()));
+        emp.setEmployeeCode(trimToNull(emp.getEmployeeCode()));
+        emp.setContactNumber(trimToNull(emp.getContactNumber()));
+        emp.setHomeAddress(trimToNull(emp.getHomeAddress()));
+        emp.setPosition(trimToNull(emp.getPosition()));
+        emp.setDepartment(trimToNull(emp.getDepartment()));
+
+        LocalDate effectiveHireDate = emp.getDateHired() != null
+                ? emp.getDateHired() : LocalDate.now();
+        String employmentType = emp.getEmploymentStatus() != null
+                ? emp.getEmploymentStatus() : SystemConstants.EMPLOYMENT_REGULAR;
+        String accountStatus = emp.getEmployeeStatus() != null
+                ? emp.getEmployeeStatus() : SystemConstants.ACCOUNT_ACTIVE;
+
+        boolean contractual = SystemConstants.EMPLOYMENT_CONTRACTUAL.equals(employmentType);
+        if (!contractual) {
+            emp.setContractStartDate(null);
+            emp.setContractEndDate(null);
+        }
 
         String insertEmployeeSql = "INSERT INTO employees "
                 + "(employee_code, first_name, middle_name, last_name, date_of_birth, contact_number, "
-                + "home_address, date_hired, position, department, employment_status, employee_status, "
-                + "basic_salary, shift_id) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "home_address, date_hired, position, department, employment_status, "
+                + "contract_start_date, contract_end_date, employee_status, basic_salary, shift_id) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         Connection conn = null;
         try {
@@ -157,13 +182,15 @@ public class EmployeeDAO {
                 ps.setString(9, emp.getPosition());
                 ps.setString(10, emp.getDepartment());
                 ps.setString(11, employmentType);
-                ps.setString(12, accountStatus);
-                ps.setBigDecimal(13, emp.getBasicSalary() != null ? emp.getBasicSalary() : BigDecimal.ZERO);
+                setNullableDate(ps, 12, emp.getContractStartDate());
+                setNullableDate(ps, 13, emp.getContractEndDate());
+                ps.setString(14, accountStatus);
+                ps.setBigDecimal(15, emp.getBasicSalary() != null ? emp.getBasicSalary() : BigDecimal.ZERO);
 
                 if (shiftId != null) {
-                    ps.setInt(14, shiftId);
+                    ps.setInt(16, shiftId);
                 } else {
-                    ps.setNull(14, Types.INTEGER);
+                    ps.setNull(16, Types.INTEGER);
                 }
 
                 int affectedRows = ps.executeUpdate();
@@ -200,6 +227,11 @@ public class EmployeeDAO {
                 return null;
             }
 
+            // Employee, login account, and Annual leave balances must succeed together.
+            int leaveBalanceYear = Math.max(LocalDate.now().getYear(), effectiveHireDate.getYear());
+            leaveBalanceDAO.initializeAnnualBalances(
+                    conn, newEmployeeId, leaveBalanceYear);
+
             conn.commit();
             return username;
         } catch (SQLException ex) {
@@ -224,6 +256,92 @@ public class EmployeeDAO {
         }
     }
 
+    /** Performs DAO-level validation so invalid records cannot bypass Swing form checks. */
+    private String validateNewEmployee(Employee emp, int employeePin) {
+        if (emp == null) return "Employee information is missing.";
+        if (isBlank(emp.getFirstName())) return "First name is required.";
+        if (isBlank(emp.getLastName())) return "Last name is required.";
+        if (emp.getFirstName().trim().length() > 50 || emp.getLastName().trim().length() > 50) {
+            return "First and last names must not exceed 50 characters.";
+        }
+        if (emp.getMiddleName() != null && emp.getMiddleName().trim().length() > 50) {
+            return "Middle name must not exceed 50 characters.";
+        }
+        if (emp.getEmployeeCode() != null && emp.getEmployeeCode().trim().length() > 30) {
+            return "Employee code must not exceed 30 characters.";
+        }
+        if (emp.getContactNumber() != null && emp.getContactNumber().trim().length() > 30) {
+            return "Contact number must not exceed 30 characters.";
+        }
+        if (emp.getHomeAddress() != null && emp.getHomeAddress().trim().length() > 255) {
+            return "Home address must not exceed 255 characters.";
+        }
+        if (emp.getPosition() != null && emp.getPosition().trim().length() > 100) {
+            return "Position must not exceed 100 characters.";
+        }
+        if (emp.getDepartment() != null && emp.getDepartment().trim().length() > 100) {
+            return "Department must not exceed 100 characters.";
+        }
+        if (emp.getDateOfBirth() != null && emp.getDateOfBirth().isAfter(LocalDate.now())) {
+            return "Date of birth cannot be in the future.";
+        }
+
+        LocalDate hireDate = emp.getDateHired() != null ? emp.getDateHired() : LocalDate.now();
+        if (emp.getDateOfBirth() != null && hireDate.isBefore(emp.getDateOfBirth())) {
+            return "Date hired cannot be earlier than the date of birth.";
+        }
+
+        BigDecimal salary = emp.getBasicSalary() != null ? emp.getBasicSalary() : BigDecimal.ZERO;
+        if (salary.signum() < 0) return "Basic salary cannot be negative.";
+        BigDecimal normalizedSalary = salary.stripTrailingZeros();
+        if (normalizedSalary.scale() > 2
+                || normalizedSalary.precision() - normalizedSalary.scale() > 10) {
+            return "Basic salary must fit the database DECIMAL(12,2) format.";
+        }
+
+        String employmentType = emp.getEmploymentStatus() != null
+                ? emp.getEmploymentStatus() : SystemConstants.EMPLOYMENT_REGULAR;
+        if (!SystemConstants.EMPLOYMENT_REGULAR.equals(employmentType)
+                && !SystemConstants.EMPLOYMENT_CONTRACTUAL.equals(employmentType)) {
+            return "Employment type must be Regular or Contractual.";
+        }
+
+        String accountStatus = emp.getEmployeeStatus() != null
+                ? emp.getEmployeeStatus() : SystemConstants.ACCOUNT_ACTIVE;
+        if (!SystemConstants.ACCOUNT_ACTIVE.equals(accountStatus)
+                && !SystemConstants.ACCOUNT_INACTIVE.equals(accountStatus)) {
+            return "Employee status must be Active or Inactive.";
+        }
+
+        if (SystemConstants.EMPLOYMENT_CONTRACTUAL.equals(employmentType)) {
+            if (!hasValidContractPeriod(emp)) {
+                return "Contractual employees require valid contract start and end dates.";
+            }
+            if (hireDate.isBefore(emp.getContractStartDate())
+                    || hireDate.isAfter(emp.getContractEndDate())) {
+                return "Date hired must fall within the contractual employment period.";
+            }
+        } else if (emp.getContractStartDate() != null || emp.getContractEndDate() != null) {
+            // Regular employees should not carry contract dates into the database.
+            emp.setContractStartDate(null);
+            emp.setContractEndDate(null);
+        }
+
+        if (employeePin < 1000 || employeePin > 9999) {
+            return "Employee PIN must contain exactly four digits.";
+        }
+        return null;
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.trim().isEmpty();
+    }
+
+    private String trimToNull(String value) {
+        if (value == null || value.trim().isEmpty()) return null;
+        return value.trim();
+    }
+
     /** Preserved original overload for backward compatibility. */
     public boolean addEmployee(String firstName, String middleName, String lastName,
                                LocalDate dateHired, String employmentStatus, String employeeStatus,
@@ -239,11 +357,27 @@ public class EmployeeDAO {
     }
 
     public boolean updateEmployee(Employee emp) {
+        if (emp == null) {
+            return false;
+        }
+
+        boolean contractual = SystemConstants.EMPLOYMENT_CONTRACTUAL
+                .equals(emp.getEmploymentStatus());
+        if (contractual && !hasValidContractPeriod(emp)) {
+            System.err.println("Contractual employees require valid contract start and end dates.");
+            return false;
+        }
+        if (!contractual) {
+            emp.setContractStartDate(null);
+            emp.setContractEndDate(null);
+        }
+
         String sql = "UPDATE employees SET "
                 + "employee_code = ?, first_name = ?, middle_name = ?, last_name = ?, "
                 + "date_of_birth = ?, contact_number = ?, home_address = ?, "
                 + "date_hired = ?, position = ?, department = ?, "
-                + "employment_status = ?, basic_salary = ? "
+                + "employment_status = ?, contract_start_date = ?, contract_end_date = ?, "
+                + "basic_salary = ? "
                 + "WHERE employee_id = ?";
 
         try (Connection conn = DBConnection.getConnection();
@@ -277,10 +411,12 @@ public class EmployeeDAO {
             ps.setString(11, emp.getEmploymentStatus() != null
                     ? emp.getEmploymentStatus()
                     : SystemConstants.EMPLOYMENT_REGULAR);
-            ps.setBigDecimal(12, emp.getBasicSalary() != null
+            setNullableDate(ps, 12, emp.getContractStartDate());
+            setNullableDate(ps, 13, emp.getContractEndDate());
+            ps.setBigDecimal(14, emp.getBasicSalary() != null
                     ? emp.getBasicSalary()
                     : BigDecimal.ZERO);
-            ps.setInt(13, emp.getEmployeeId());
+            ps.setInt(15, emp.getEmployeeId());
 
             return ps.executeUpdate() > 0;
         } catch (SQLException ex) {
@@ -370,6 +506,21 @@ public class EmployeeDAO {
         return null;
     }
 
+    private boolean hasValidContractPeriod(Employee emp) {
+        return emp.getContractStartDate() != null
+                && emp.getContractEndDate() != null
+                && !emp.getContractEndDate().isBefore(emp.getContractStartDate());
+    }
+
+    private void setNullableDate(PreparedStatement ps, int parameterIndex, LocalDate value)
+            throws SQLException {
+        if (value == null) {
+            ps.setNull(parameterIndex, Types.DATE);
+        } else {
+            ps.setDate(parameterIndex, Date.valueOf(value));
+        }
+    }
+
     private Employee mapRow(ResultSet rs) throws SQLException {
         Employee e = new Employee();
         int id = rs.getInt("employee_id");
@@ -393,6 +544,16 @@ public class EmployeeDAO {
         Date hired = rs.getDate("date_hired");
         if (hired != null) {
             e.setDateHired(hired.toLocalDate());
+        }
+
+        Date contractStart = rs.getDate("contract_start_date");
+        if (contractStart != null) {
+            e.setContractStartDate(contractStart.toLocalDate());
+        }
+
+        Date contractEnd = rs.getDate("contract_end_date");
+        if (contractEnd != null) {
+            e.setContractEndDate(contractEnd.toLocalDate());
         }
 
         e.setPosition(rs.getString("position"));

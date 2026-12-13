@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import db.DBConnection;
+import model.Payroll;
 
 public class EmployeePayslipDAO {
 
@@ -48,7 +49,7 @@ public class EmployeePayslipDAO {
             "INNER JOIN employees e ON e.employee_id = p.employee_id " +
             "INNER JOIN payslips ps ON ps.payroll_id = p.payroll_id " +
             "WHERE p.employee_id = ? " +
-            "AND p.payroll_status = 'RELEASED' " +
+            "AND p.payroll_status = ? " +
             "ORDER BY p.pay_period_end DESC, p.payroll_id DESC " +
             "LIMIT 1";
 
@@ -56,6 +57,7 @@ public class EmployeePayslipDAO {
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setInt(1, employeeId);
+            ps.setString(2, Payroll.STATUS_RELEASED);
 
             try (ResultSet rs = ps.executeQuery()) {
 
