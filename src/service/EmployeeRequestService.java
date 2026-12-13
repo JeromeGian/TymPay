@@ -195,7 +195,17 @@ public class EmployeeRequestService {
             String summary = leaveType + " Leave - " + range + " (" + days + ")";
             String detail = "Type: " + leaveType + " Leave\nDates: "
                     + DATE_FORMAT.format(leave.getStartDate()) + " to " + DATE_FORMAT.format(leave.getEndDate())
-                    + "\nTotal Days: " + leave.getTotalDays().stripTrailingZeros().toPlainString();
+                    + "\nTotal Days: " + leave.getTotalDays().stripTrailingZeros().toPlainString()
+                    + "\nLeave Period: " + (leave.getLeavePeriod() == null ? "Unknown" : leave.getLeavePeriod());
+            if ("Annual".equalsIgnoreCase(leave.getLeavePeriod())) {
+                detail += "\nApproval will deduct the requested days from the employee's Annual leave balance.";
+            } else if ("Per Event".equalsIgnoreCase(leave.getLeavePeriod())) {
+                String maximum = leave.getLeaveEntitlementDays() == null ? "not configured"
+                        : leave.getLeaveEntitlementDays().stripTrailingZeros().toPlainString() + " days";
+                detail += "\nConfigured maximum: " + maximum
+                        + "\nMANAGER CHECK: Verify the qualifying event, employee eligibility, and any supporting documents required by policy."
+                        + "\nPer Event leave does not deduct from Annual leave balances.";
+            }
 
             items.add(new PendingAdjustmentItem(
                     leave.getLeaveRequestId(),
@@ -222,41 +232,16 @@ public class EmployeeRequestService {
         if (item == null) {
             return false;
         }
-        int managerUserId = employeeRequestDAO.resolveManagerUserId(reviewerUserId);
-        if (managerUserId <= 0) {
-            throw new IllegalStateException("No active Manager account found in system_users.");
-        }
+        int managerUserId = requireReviewerUserId(reviewerUserId);
 
         if (PendingAdjustmentItem.SOURCE_LEAVE_REQUEST.equals(item.getSourceTable())) {
-            LeaveRequest leave = leaveRequestDAO.findById(item.getId());
-            if (leave == null) {
-                return false;
-            }
-            boolean approved = leaveRequestDAO.approveRequest(item.getId(), managerUserId, managerRemarks);
-            if (approved) {
-                attendanceDAO.applyApprovedLeaveDates(
-                        leave.getEmployeeId(), leave.getStartDate(), leave.getEndDate());
-            }
-            return approved;
-        } else {
-            EmployeeRequest req = employeeRequestDAO.findById(item.getId());
-            if (req == null) {
-                return false;
-            }
-            boolean approved = employeeRequestDAO.approveRequest(item.getId(), managerUserId, managerRemarks);
-            if (approved && req.getRequestDate() != null) {
-                Date sqlDate = Date.valueOf(req.getRequestDate());
-                if (EmployeeRequest.TYPE_OVERTIME.equals(req.getRequestType())) {
-                    attendanceDAO.applyOvertimeApproval(
-                            req.getEmployeeId(), sqlDate, req.getOvertimeHours());
-                } else if (EmployeeRequest.TYPE_TIME_CORRECTION.equals(req.getRequestType())) {
-                    Time in = req.getCorrectedTimeIn() != null ? Time.valueOf(req.getCorrectedTimeIn()) : null;
-                    Time out = req.getCorrectedTimeOut() != null ? Time.valueOf(req.getCorrectedTimeOut()) : null;
-                    attendanceDAO.applyTimeCorrection(req.getEmployeeId(), sqlDate, in, out);
-                }
-            }
-            return approved;
+            // LeaveRequestDAO owns one transaction for the request, Annual balance,
+            // and attendance changes. Do not perform a second attendance update here.
+            return leaveRequestDAO.approveRequest(item.getId(), managerUserId, managerRemarks);
         }
+
+        return employeeRequestDAO.approveRequestAndApplyAttendance(
+                item.getId(), managerUserId, managerRemarks, attendanceDAO);
     }
 
     public boolean rejectAdjustment(PendingAdjustmentItem item, Integer reviewerUserId, String managerRemarks)
@@ -264,16 +249,20 @@ public class EmployeeRequestService {
         if (item == null) {
             return false;
         }
-        int managerUserId = employeeRequestDAO.resolveManagerUserId(reviewerUserId);
-        if (managerUserId <= 0) {
-            throw new IllegalStateException("No active Manager account found in system_users.");
-        }
+        int managerUserId = requireReviewerUserId(reviewerUserId);
 
         if (PendingAdjustmentItem.SOURCE_LEAVE_REQUEST.equals(item.getSourceTable())) {
             return leaveRequestDAO.rejectRequest(item.getId(), managerUserId, managerRemarks);
-        } else {
-            return employeeRequestDAO.rejectRequest(item.getId(), managerUserId, managerRemarks);
         }
+        return employeeRequestDAO.rejectRequest(item.getId(), managerUserId, managerRemarks);
+    }
+
+    /** Never silently substitute another Manager account for the logged-in reviewer. */
+    private int requireReviewerUserId(Integer reviewerUserId) {
+        if (reviewerUserId == null || reviewerUserId.intValue() <= 0) {
+            throw new IllegalStateException("Your Manager account could not be verified. Please log in again.");
+        }
+        return reviewerUserId.intValue();
     }
 
     private String resolveEmployeeName(int employeeId, Map<Integer, String> cache) {

@@ -102,7 +102,7 @@ public class MainFrame extends JFrame {
 
         } else if (SystemConstants.ROLE_MANAGER.equals(role)) {
 
-            panel = new ManagerDashboardPanel(this);
+            panel = new ManagerDashboardPanel(this, user);
             title = "TymPay - Manager Portal";
 
         } else if (SystemConstants.ROLE_PAYROLL_CLERK.equals(role)) {

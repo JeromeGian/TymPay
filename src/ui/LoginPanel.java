@@ -88,8 +88,9 @@ public class LoginPanel extends JPanel {
         lblForgot.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                // TODO: account recovery
-                JOptionPane.showMessageDialog(LoginPanel.this, "Account recovery is not available yet.");
+                ForgotPasswordDialog dialog = new ForgotPasswordDialog(
+                        javax.swing.SwingUtilities.getWindowAncestor(LoginPanel.this));
+                dialog.setVisible(true);
             }
         });
         card.add(lblForgot);

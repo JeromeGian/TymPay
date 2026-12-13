@@ -13,8 +13,23 @@ import java.util.Objects;
  */
 public class Payroll {
 
-    public static final String STATUS_DRAFT = "DRAFT";
-    public static final String STATUS_FINALIZED = "FINALIZED";
+    // Keep these values identical to the payroll_status ENUM in SCHEMA.sql.
+    public static final String STATUS_DRAFT = "Draft";
+    public static final String STATUS_PROCESSED = "Processed";
+    public static final String STATUS_RELEASED = "Released";
+
+    /**
+     * Backward-compatible alias for older UI code. New code should use
+     * STATUS_RELEASED because the database stores the value "Released".
+     */
+    @Deprecated
+    public static final String STATUS_FINALIZED = STATUS_RELEASED;
+
+    public static boolean isKnownStatus(String status) {
+        return STATUS_DRAFT.equals(status)
+                || STATUS_PROCESSED.equals(status)
+                || STATUS_RELEASED.equals(status);
+    }
 
     private int payrollId;
     private int employeeId;
@@ -30,6 +45,7 @@ public class Payroll {
     // Earnings
     private BigDecimal basicPay;
     private BigDecimal overtimePay;
+    private BigDecimal premiumPay;
 
     // Deductions
     private BigDecimal sssContribution;
@@ -48,7 +64,7 @@ public class Payroll {
     public static final String DEDUCTION_PHILHEALTH = "PhilHealth";
     public static final String DEDUCTION_PAGIBIG = "Pag-IBIG";
     public static final String DEDUCTION_WITHHOLDING_TAX = "Withholding Tax";
-    public static final String DEDUCTION_LATE_ABSENCE = "Late and Absences";
+    public static final String DEDUCTION_LATE_ABSENCE = "Attendance Deductions";
 
     private final java.util.List<PayrollDeduction> deductions = new java.util.ArrayList<>();
 
@@ -87,6 +103,7 @@ public class Payroll {
     public Payroll() {
         this.basicPay = scaleMoney(BigDecimal.ZERO);
         this.overtimePay = scaleMoney(BigDecimal.ZERO);
+        this.premiumPay = scaleMoney(BigDecimal.ZERO);
         this.sssContribution = scaleMoney(BigDecimal.ZERO);
         this.philhealthContribution = scaleMoney(BigDecimal.ZERO);
         this.pagibigContribution = scaleMoney(BigDecimal.ZERO);
@@ -164,6 +181,14 @@ public class Payroll {
         this.overtimePay = scaleMoney(overtimePay);
     }
 
+    public BigDecimal getPremiumPay() {
+        return premiumPay;
+    }
+
+    public void setPremiumPay(BigDecimal premiumPay) {
+        this.premiumPay = scaleMoney(premiumPay);
+    }
+
     public BigDecimal getSssContribution() {
         return sssContribution;
     }
@@ -228,9 +253,11 @@ public class Payroll {
         this.processedBy = processedBy;
     }
 
-    /** Basic pay plus overtime pay. */
+    /** Basic pay plus overtime and additional holiday/rest-day premiums. */
     public BigDecimal getGrossPay() {
-        return scaleMoney(scaleMoney(basicPay).add(scaleMoney(overtimePay)));
+        return scaleMoney(scaleMoney(basicPay)
+                .add(scaleMoney(overtimePay))
+                .add(scaleMoney(premiumPay)));
     }
 
     /** SSS + PhilHealth + Pag-IBIG + withholding tax + late/absence deduction. */

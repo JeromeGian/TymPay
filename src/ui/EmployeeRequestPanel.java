@@ -3,6 +3,7 @@ package ui;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Font;
+import java.awt.BorderLayout;
 import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.DayOfWeek;
@@ -22,6 +23,7 @@ import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
+import javax.swing.JPanel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -29,8 +31,13 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 
+import dao.HolidayCalendarDAO;
+import dao.LeaveBalanceDAO;
 import model.Employee;
+import model.LeaveBalance;
 import model.EmployeeRequest;
 import model.LeaveRequest;
 import model.LeaveType;
@@ -64,6 +71,7 @@ public class EmployeeRequestPanel extends JPanel {
     private final Employee employee;
     private final EmployeeRequestService requestService = new EmployeeRequestService();
     private final Map<String, LeaveType> leaveTypesByName = new LinkedHashMap<>();
+    private List<LeaveType> availableLeaveTypes = List.of();
 
     private JComboBox<String> cmbRequestType;
     private JComboBox<String> cmbLeaveType;
@@ -76,6 +84,7 @@ public class EmployeeRequestPanel extends JPanel {
     private JTextField txtOvertimeHours;
     private JTextField txtCorrectedTimeIn;
     private JTextField txtCorrectedTimeOut;
+    private JTextField txtQualifyingEventReference;
 
     private JPanel requestsListPanel;
 
@@ -181,13 +190,66 @@ public class EmployeeRequestPanel extends JPanel {
     private void loadLeaveTypes() {
         try {
             List<LeaveType> types = requestService.getLeaveTypes();
-            leaveTypesByName.clear();
-            for (LeaveType type : types) {
-                leaveTypesByName.put(type.getLeaveName(), type);
-            }
+            String employeeSex = employee == null ? null : employee.getSex();
+            availableLeaveTypes = types.stream().filter(type -> {
+                String requiredSex = type.getEligibleSex();
+                return requiredSex == null || "Any".equalsIgnoreCase(requiredSex)
+                        || (employeeSex != null && requiredSex.equalsIgnoreCase(employeeSex));
+            }).toList();
+            refreshLeaveTypeOptions(LocalDate.now().getYear());
         } catch (SQLException ex) {
             showDatabaseError("Unable to load leave categories", ex);
         }
+    }
+
+    /** Refreshes the visible Annual balances for the year selected in the leave start date. */
+    private void refreshLeaveTypeOptions(int leaveYear) {
+        Integer selectedTypeId = null;
+        if (cmbLeaveType != null) {
+            LeaveType selected = leaveTypesByName.get(cmbLeaveType.getSelectedItem());
+            if (selected != null) selectedTypeId = selected.getLeaveTypeId();
+        }
+        List<LeaveBalance> balances = employee == null ? List.of()
+                : new LeaveBalanceDAO().findByEmployee(employee.getEmployeeId(), leaveYear);
+        Map<Integer, LeaveBalance> byTypeId = new java.util.HashMap<>();
+            for (LeaveBalance balance : balances) byTypeId.put(balance.getLeaveTypeId(), balance);
+            leaveTypesByName.clear();
+            for (LeaveType type : availableLeaveTypes) {
+                LeaveBalance balance = byTypeId.get(type.getLeaveTypeId());
+                String display = type.getLeaveName();
+                if ("Annual".equalsIgnoreCase(type.getLeavePeriod())) {
+                    if (balance != null && balance.isBalanceAvailable()) {
+                        display += " - " + formatDays(balance.getRemainingLeaveCredits()) + "/"
+                                + formatDays(balance.getTotalLeaveCredits()) + " days available";
+                    } else {
+                        display += " - no credited balance for " + leaveYear;
+                    }
+                } else if ("CALENDAR_MONTHS".equalsIgnoreCase(type.getDayCountRule())) {
+                    display += " - up to 2 calendar months per event";
+                } else if (type.getTotalDays() > 0) {
+                    display += " - up to " + formatDays(type.getTotalDays()) + " days per event";
+                } else {
+                    display += " - Manager verification / entitlement review";
+                }
+                leaveTypesByName.put(display, type);
+            }
+        if (cmbLeaveType != null) {
+            cmbLeaveType.removeAllItems();
+            for (String display : leaveTypesByName.keySet()) cmbLeaveType.addItem(display);
+            if (selectedTypeId != null) {
+                for (int i = 0; i < cmbLeaveType.getItemCount(); i++) {
+                    LeaveType candidate = leaveTypesByName.get(cmbLeaveType.getItemAt(i));
+                    if (candidate != null && candidate.getLeaveTypeId() == selectedTypeId) {
+                        cmbLeaveType.setSelectedIndex(i);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    private String formatDays(double days) {
+        return days == Math.rint(days) ? Long.toString(Math.round(days)) : String.format(Locale.ENGLISH, "%.1f", days);
     }
 
     private void rebuildDynamicFields() {
@@ -203,6 +265,7 @@ public class EmployeeRequestPanel extends JPanel {
         txtOvertimeHours = null;
         txtCorrectedTimeIn = null;
         txtCorrectedTimeOut = null;
+        txtQualifyingEventReference = null;
         txtReason = null;
 
         String selectedType = (String) cmbRequestType.getSelectedItem();
@@ -218,15 +281,34 @@ public class EmployeeRequestPanel extends JPanel {
 
             txtStartDate = new JTextField();
             txtStartDate.setToolTipText("MM/dd/yyyy");
-            y = addTextField(detailsPanel, "Start date (MM/DD/YYYY)", txtStartDate, y);
+            y = addDateField(detailsPanel, "Start date", txtStartDate, y);
+            txtStartDate.getDocument().addDocumentListener(new DocumentListener() {
+                private void refreshForSelectedYear() {
+                    try {
+                        if (!txtStartDate.getText().isBlank()) {
+                            LocalDate selectedStart = LocalDate.parse(txtStartDate.getText().trim(), INPUT_DATE_FORMAT);
+                            refreshLeaveTypeOptions(selectedStart.getYear());
+                        }
+                    } catch (DateTimeParseException ignored) {
+                        // Wait until the manually entered date is complete and valid.
+                    }
+                }
+                @Override public void insertUpdate(DocumentEvent e) { refreshForSelectedYear(); }
+                @Override public void removeUpdate(DocumentEvent e) { refreshForSelectedYear(); }
+                @Override public void changedUpdate(DocumentEvent e) { refreshForSelectedYear(); }
+            });
 
             txtEndDate = new JTextField();
             txtEndDate.setToolTipText("MM/dd/yyyy");
-            y = addTextField(detailsPanel, "End date (MM/DD/YYYY)", txtEndDate, y);
+            y = addDateField(detailsPanel, "End date", txtEndDate, y);
+
+            txtQualifyingEventReference = new JTextField();
+            txtQualifyingEventReference.setToolTipText("Required for verified Per Event leave categories");
+            y = addTextField(detailsPanel, "Qualifying event reference (when applicable)", txtQualifyingEventReference, y);
         } else if ("Overtime".equals(selectedType)) {
             txtRequestDate = new JTextField();
             txtRequestDate.setToolTipText("MM/dd/yyyy");
-            y = addTextField(detailsPanel, "Overtime date (MM/DD/YYYY)", txtRequestDate, y);
+            y = addDateField(detailsPanel, "Overtime date", txtRequestDate, y);
 
             txtOvertimeHours = new JTextField();
             txtOvertimeHours.setToolTipText("Example: 1.5");
@@ -234,7 +316,7 @@ public class EmployeeRequestPanel extends JPanel {
         } else {
             txtRequestDate = new JTextField();
             txtRequestDate.setToolTipText("MM/dd/yyyy");
-            y = addTextField(detailsPanel, "Attendance date (MM/DD/YYYY)", txtRequestDate, y);
+            y = addDateField(detailsPanel, "Attendance date", txtRequestDate, y);
 
             txtCorrectedTimeIn = new JTextField();
             txtCorrectedTimeIn.setToolTipText("HH:mm, 24-hour format; may be blank");
@@ -275,6 +357,28 @@ public class EmployeeRequestPanel extends JPanel {
         field.setFont(new Font("SansSerif", Font.PLAIN, 12));
         field.setBounds(0, y + 17, 355, 27);
         panel.add(field);
+        return y + 48;
+    }
+
+    private int addDateField(JPanel panel, String labelText, JTextField field, int y) {
+        JLabel label = new JLabel(labelText + " (MM/DD/YYYY)");
+        label.setFont(new Font("SansSerif", Font.BOLD, 11));
+        label.setBounds(0, y, 355, 15);
+        panel.add(label);
+        field.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        field.setBounds(0, y + 17, 270, 27);
+        panel.add(field);
+        JButton choose = new JButton("Choose");
+        choose.setFont(new Font("SansSerif", Font.PLAIN, 11));
+        choose.setBounds(276, y + 17, 79, 27);
+        choose.addActionListener(e -> {
+            LocalDate initial = LocalDate.now();
+            try { if (!field.getText().isBlank()) initial = LocalDate.parse(field.getText().trim(), INPUT_DATE_FORMAT); }
+            catch (DateTimeParseException ignored) { }
+            LocalDate selected = DatePickerDialog.chooseDate(this, initial);
+            if (selected != null) field.setText(selected.format(INPUT_DATE_FORMAT));
+        });
+        panel.add(choose);
         return y + 48;
     }
 
@@ -336,12 +440,7 @@ public class EmployeeRequestPanel extends JPanel {
             showValidationError("The leave end date cannot be earlier than the start date.");
             return;
         }
-        if (startDate.getYear() != endDate.getYear()) {
-            showValidationError("Cross-year leave requests are not supported yet. Please submit separate requests for each calendar year.");
-            return;
-        }
-
-        long requestedDays = calculateLeaveDays(startDate, endDate, selectedLeaveType.getLeavePeriod());
+        long requestedDays = calculateLeaveDays(startDate, endDate, selectedLeaveType);
         if (requestedDays <= 0) {
             showValidationError("The selected date range contains no counted leave days.");
             return;
@@ -354,6 +453,8 @@ public class EmployeeRequestPanel extends JPanel {
         request.setEndDate(endDate);
         request.setTotalDays(BigDecimal.valueOf(requestedDays));
         request.setReason(reason);
+        request.setQualifyingEventReference(txtQualifyingEventReference == null ? null
+                : txtQualifyingEventReference.getText().trim());
 
         if (requestService.submitLeaveRequest(request)) {
             completeSubmission("Your leave request was saved successfully. It is now Pending review.");
@@ -421,24 +522,13 @@ public class EmployeeRequestPanel extends JPanel {
         }
     }
 
-    /**
-     * Temporary leave-day rule: Annual leave counts Monday-Friday; Per Event leave
-     * counts every calendar day. Public holidays are not excluded because the
-     * current database has no holiday calendar. Confirm this rule against policy.
-     */
-    private long calculateLeaveDays(LocalDate start, LocalDate end, String leavePeriod) {
-        if ("Per Event".equalsIgnoreCase(leavePeriod)) {
+    /** Uses the same configured day-count rule and holiday calendar as the DAO. */
+    private long calculateLeaveDays(LocalDate start, LocalDate end, LeaveType leaveType) throws SQLException {
+        String rule = leaveType.getDayCountRule();
+        if ("CALENDAR_DAYS".equalsIgnoreCase(rule) || "CALENDAR_MONTHS".equalsIgnoreCase(rule)) {
             return ChronoUnit.DAYS.between(start, end) + 1;
         }
-
-        long days = 0;
-        for (LocalDate date = start; !date.isAfter(end); date = date.plusDays(1)) {
-            if (date.getDayOfWeek() != DayOfWeek.SATURDAY
-                    && date.getDayOfWeek() != DayOfWeek.SUNDAY) {
-                days++;
-            }
-        }
-        return days;
+        return new HolidayCalendarDAO().countScheduledWeekdays(start, end);
     }
 
     private void completeSubmission(String message) throws SQLException {
@@ -458,6 +548,7 @@ public class EmployeeRequestPanel extends JPanel {
         if (txtOvertimeHours != null) txtOvertimeHours.setText("");
         if (txtCorrectedTimeIn != null) txtCorrectedTimeIn.setText("");
         if (txtCorrectedTimeOut != null) txtCorrectedTimeOut.setText("");
+        if (txtQualifyingEventReference != null) txtQualifyingEventReference.setText("");
         if (txtReason != null) txtReason.setText("");
     }
 

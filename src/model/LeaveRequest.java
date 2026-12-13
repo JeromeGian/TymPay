@@ -16,9 +16,12 @@ public class LeaveRequest {
     private int employeeId;
     private int leaveTypeId;
     private String leaveTypeName;
+    private String leavePeriod;
+    private BigDecimal leaveEntitlementDays;
     private LocalDate startDate;
     private LocalDate endDate;
     private BigDecimal totalDays;
+    private String qualifyingEventReference;
     private String reason;
     private String requestStatus = STATUS_PENDING;
     private String reviewedBy; // string representation retained for compatibility
@@ -38,6 +41,14 @@ public class LeaveRequest {
     public String getLeaveTypeName() { return leaveTypeName; }
     public void setLeaveTypeName(String leaveTypeName) { this.leaveTypeName = leaveTypeName; }
 
+    public String getLeavePeriod() { return leavePeriod; }
+    public void setLeavePeriod(String leavePeriod) { this.leavePeriod = leavePeriod; }
+
+    public BigDecimal getLeaveEntitlementDays() { return leaveEntitlementDays; }
+    public void setLeaveEntitlementDays(BigDecimal leaveEntitlementDays) {
+        this.leaveEntitlementDays = leaveEntitlementDays;
+    }
+
     public LocalDate getStartDate() { return startDate; }
     public void setStartDate(LocalDate startDate) { this.startDate = startDate; }
 
@@ -46,6 +57,9 @@ public class LeaveRequest {
 
     public BigDecimal getTotalDays() { return totalDays; }
     public void setTotalDays(BigDecimal totalDays) { this.totalDays = totalDays; }
+
+    public String getQualifyingEventReference() { return qualifyingEventReference; }
+    public void setQualifyingEventReference(String qualifyingEventReference) { this.qualifyingEventReference = qualifyingEventReference; }
 
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
