@@ -182,8 +182,14 @@ public class EmployeeRequestPanel extends JPanel {
         try {
             List<LeaveType> types = requestService.getLeaveTypes();
             leaveTypesByName.clear();
+            String employeeSex = employee == null ? null : employee.getSex();
             for (LeaveType type : types) {
-                leaveTypesByName.put(type.getLeaveName(), type);
+                String requiredSex = type.getEligibleSex();
+                boolean applicable = requiredSex == null || "Any".equalsIgnoreCase(requiredSex)
+                        || (employeeSex != null && requiredSex.equalsIgnoreCase(employeeSex));
+                if (applicable) {
+                    leaveTypesByName.put(type.getLeaveName(), type);
+                }
             }
         } catch (SQLException ex) {
             showDatabaseError("Unable to load leave categories", ex);

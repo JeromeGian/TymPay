@@ -19,10 +19,13 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 
+import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.SwingConstants;
 import javax.swing.Timer;
 
@@ -365,6 +368,7 @@ public class EmployeeDashboardPanel extends JPanel {
 
     // ---------------- PAYSLIPS ----------------
 
+    /** Backward-compatible payslip hand-off for callers without a premium-pay value. */
     public void setPayslipData(
             LocalDate cutoffStart,
             LocalDate cutoffEnd,
@@ -376,19 +380,27 @@ public class EmployeeDashboardPanel extends JPanel {
             java.util.Map<String, java.math.BigDecimal> deductions,
             java.math.BigDecimal totalDeductions,
             java.math.BigDecimal netPay) {
+        setPayslipData(cutoffStart, cutoffEnd, workedDays, position, basicPay,
+                overtimePay, java.math.BigDecimal.ZERO, grossPay, deductions,
+                totalDeductions, netPay);
+    }
 
-        payslipPanel.setPayslipData(
-                cutoffStart,
-                cutoffEnd,
-                workedDays,
-                position,
-                basicPay,
-                overtimePay,
-                grossPay,
-                deductions,
-                totalDeductions,
-                netPay
-        );
+    public void setPayslipData(
+            LocalDate cutoffStart,
+            LocalDate cutoffEnd,
+            int workedDays,
+            String position,
+            java.math.BigDecimal basicPay,
+            java.math.BigDecimal overtimePay,
+            java.math.BigDecimal premiumPay,
+            java.math.BigDecimal grossPay,
+            java.util.Map<String, java.math.BigDecimal> deductions,
+            java.math.BigDecimal totalDeductions,
+            java.math.BigDecimal netPay) {
+
+        payslipPanel.setPayslipData(cutoffStart, cutoffEnd, workedDays, position,
+                basicPay, overtimePay, premiumPay, grossPay, deductions,
+                totalDeductions, netPay);
     }
 
     public void clearPayslip() {
@@ -834,56 +846,80 @@ public class EmployeeDashboardPanel extends JPanel {
     // ---------------- LEAVE CARD ----------------
 
     private void initLeaveCard(JPanel panel) {
-
         RoundedPanel card = new RoundedPanel(16, Color.WHITE);
-        card.setBounds(440, 318, 355, 185);
+        card.setBounds(440, 318, 355, 245);
         panel.add(card);
 
-        JLabel lblTitle = new JLabel("Leave balance");
-
-        lblTitle.setFont(
-                new Font("SansSerif", Font.PLAIN, 14)
-        );
-
-        lblTitle.setBounds(14, 10, 300, 22);
+        JLabel lblTitle = new JLabel("Leave balances & applicable entitlements");
+        lblTitle.setFont(new Font("SansSerif", Font.BOLD, 13));
+        lblTitle.setBounds(14, 10, 325, 22);
         card.add(lblTitle);
 
-        List<LeaveBalance> balances =
-                employee == null
-                        ? java.util.Collections.emptyList()
-                        : new LeaveBalanceDAO().findByEmployee(
-                                employee.getEmployeeId(),
-                                LocalDate.now().getYear()
-                        );
+        List<LeaveBalance> balances = employee == null
+                ? java.util.Collections.emptyList()
+                : new LeaveBalanceDAO().findByEmployee(
+                        employee.getEmployeeId(), LocalDate.now().getYear());
 
-        String[] names = {
-                "Vacation",
-                "Sick",
-                "Emergency",
-                "Maternity"
-        };
+        JPanel rows = new JPanel();
+        rows.setLayout(new BoxLayout(rows, BoxLayout.Y_AXIS));
+        rows.setOpaque(false);
 
-        int y = 42;
-
-        for (String name : names) {
-
-            String value = "—";
-
+        if (balances.isEmpty()) {
+            JLabel empty = new JLabel("No leave balances available. Contact the Manager.");
+            empty.setFont(new Font("SansSerif", Font.PLAIN, 11));
+            empty.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+            rows.add(empty);
+        } else {
             for (LeaveBalance balance : balances) {
+                JPanel row = new JPanel(new BorderLayout(8, 0));
+                row.setOpaque(false);
+                row.setBorder(BorderFactory.createCompoundBorder(
+                        BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(232, 235, 238)),
+                        BorderFactory.createEmptyBorder(5, 7, 5, 7)));
 
-                if (balance.getLeaveName() != null &&
-                        balance.getLeaveName().startsWith(name)) {
-
-                    value = (int) balance.getRemainingLeaveCredits()
-                            + " days";
-
-                    break;
+                String period = balance.getLeavePeriod();
+                String label = balance.getLeaveName() == null ? "Leave" : balance.getLeaveName();
+                if ("Per Event".equalsIgnoreCase(period)) {
+                    label += " (per event)";
                 }
-            }
 
-            addRow(card, name, value, y);
-            y += 32;
+                JLabel name = new JLabel(label);
+                name.setFont(new Font("SansSerif", Font.PLAIN, 11));
+                name.setForeground(new Color(45, 50, 55));
+
+                String value;
+                if ("Per Event".equalsIgnoreCase(period)) {
+                    value = "Up to " + formatLeaveDays(balance.getTotalLeaveCredits()) + " days/event";
+                } else {
+                    value = formatLeaveDays(balance.getRemainingLeaveCredits()) + " / "
+                            + formatLeaveDays(balance.getTotalLeaveCredits()) + " days";
+                }
+                JLabel amount = new JLabel(value, SwingConstants.RIGHT);
+                amount.setFont(new Font("SansSerif", Font.BOLD, 11));
+                amount.setForeground(new Color(32, 78, 52));
+
+                row.add(name, BorderLayout.CENTER);
+                row.add(amount, BorderLayout.EAST);
+                rows.add(row);
+            }
         }
+
+        JScrollPane scroll = new JScrollPane(rows);
+        scroll.setBounds(10, 38, 335, 197);
+        scroll.setBorder(null);
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+        scroll.getVerticalScrollBar().setUnitIncrement(14);
+        card.add(scroll);
+    }
+
+    private String formatLeaveDays(double days) {
+        if (Math.abs(days - Math.rint(days)) < 0.005) {
+            return String.format(Locale.ENGLISH, "%.0f", days);
+        }
+        return String.format(Locale.ENGLISH, "%.2f", days);
     }
 
     private void addRow(

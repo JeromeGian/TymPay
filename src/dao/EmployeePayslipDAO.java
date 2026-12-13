@@ -24,6 +24,7 @@ public class EmployeePayslipDAO {
 
         public BigDecimal basicPay;
         public BigDecimal overtimePay;
+        public BigDecimal premiumPay;
         public BigDecimal grossPay;
         public BigDecimal totalDeductions;
         public BigDecimal netPay;
@@ -37,7 +38,7 @@ public class EmployeePayslipDAO {
 
         String sql =
             "SELECT p.payroll_id, p.pay_period_start, p.pay_period_end, " +
-            "p.basic_pay, p.overtime_pay, p.gross_pay, " +
+            "p.basic_pay, p.overtime_pay, p.premium_pay, p.gross_pay, " +
             "p.total_deductions, p.net_pay, e.position, " +
             "(SELECT COUNT(DISTINCT a.attendance_date) " +
             " FROM attendance a " +
@@ -73,6 +74,7 @@ public class EmployeePayslipDAO {
 
                 record.basicPay = rs.getBigDecimal("basic_pay");
                 record.overtimePay = rs.getBigDecimal("overtime_pay");
+                record.premiumPay = rs.getBigDecimal("premium_pay");
                 record.grossPay = rs.getBigDecimal("gross_pay");
                 record.totalDeductions = rs.getBigDecimal("total_deductions");
                 record.netPay = rs.getBigDecimal("net_pay");

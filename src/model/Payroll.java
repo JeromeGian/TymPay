@@ -45,6 +45,7 @@ public class Payroll {
     // Earnings
     private BigDecimal basicPay;
     private BigDecimal overtimePay;
+    private BigDecimal premiumPay;
 
     // Deductions
     private BigDecimal sssContribution;
@@ -102,6 +103,7 @@ public class Payroll {
     public Payroll() {
         this.basicPay = scaleMoney(BigDecimal.ZERO);
         this.overtimePay = scaleMoney(BigDecimal.ZERO);
+        this.premiumPay = scaleMoney(BigDecimal.ZERO);
         this.sssContribution = scaleMoney(BigDecimal.ZERO);
         this.philhealthContribution = scaleMoney(BigDecimal.ZERO);
         this.pagibigContribution = scaleMoney(BigDecimal.ZERO);
@@ -179,6 +181,14 @@ public class Payroll {
         this.overtimePay = scaleMoney(overtimePay);
     }
 
+    public BigDecimal getPremiumPay() {
+        return premiumPay;
+    }
+
+    public void setPremiumPay(BigDecimal premiumPay) {
+        this.premiumPay = scaleMoney(premiumPay);
+    }
+
     public BigDecimal getSssContribution() {
         return sssContribution;
     }
@@ -243,9 +253,11 @@ public class Payroll {
         this.processedBy = processedBy;
     }
 
-    /** Basic pay plus overtime pay. */
+    /** Basic pay plus overtime and additional holiday/rest-day premiums. */
     public BigDecimal getGrossPay() {
-        return scaleMoney(scaleMoney(basicPay).add(scaleMoney(overtimePay)));
+        return scaleMoney(scaleMoney(basicPay)
+                .add(scaleMoney(overtimePay))
+                .add(scaleMoney(premiumPay)));
     }
 
     /** SSS + PhilHealth + Pag-IBIG + withholding tax + late/absence deduction. */

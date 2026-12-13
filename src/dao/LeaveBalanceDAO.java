@@ -15,10 +15,9 @@ import model.LeaveBalance;
 public class LeaveBalanceDAO {
 
     /**
-     * Creates the configured Annual leave balance rows for a newly created employee.
-     * This method uses the caller's Connection so employee creation, account creation,
-     * and initial balance creation can share one transaction.
-     * Per Event leave types are intentionally not auto-credited.
+     * Creates configured Annual leave balance rows for a newly created employee.
+     * Per Event entitlements are not credited to the leave_balances table because
+     * they depend on a qualifying event and Manager verification.
      *
      * @return number of Annual balance rows inserted
      */
@@ -128,9 +127,25 @@ public class LeaveBalanceDAO {
             return list;
         }
 
-        String sql = "SELECT lb.*, lt.leave_name FROM leave_balances lb "
-                   + "JOIN leave_types lt ON lb.leave_type_id = lt.leave_type_id "
-                   + "WHERE lb.employee_id = ? AND lb.leave_year = ? "
+        // Annual rows come from leave_balances. Per Event rows are virtual display
+        // entitlements: they show the configured maximum per qualifying event and
+        // are deliberately not presented as accrued/remaining annual credits.
+        String sql = "SELECT COALESCE(lb.leave_balance_id, 0) AS leave_balance_id, "
+                   + "e.employee_id, lt.leave_type_id, lt.leave_name, lt.leave_period, "
+                   + "CASE WHEN lt.leave_period = 'Per Event' THEN lt.total_days "
+                   + "ELSE lb.total_leave_credits END AS total_leave_credits, "
+                   + "CASE WHEN lt.leave_period = 'Per Event' THEN 0.00 "
+                   + "ELSE lb.used_leave_credits END AS used_leave_credits, "
+                   + "CASE WHEN lt.leave_period = 'Per Event' THEN lt.total_days "
+                   + "ELSE lb.remaining_leave_credits END AS remaining_leave_credits, "
+                   + "COALESCE(lb.leave_year, ?) AS leave_year "
+                   + "FROM employees e CROSS JOIN leave_types lt "
+                   + "LEFT JOIN leave_balances lb ON lb.employee_id = e.employee_id "
+                   + "AND lb.leave_type_id = lt.leave_type_id AND lb.leave_year = ? "
+                   + "WHERE e.employee_id = ? AND ( "
+                   + "(lt.leave_period = 'Annual' AND lb.leave_balance_id IS NOT NULL) "
+                   + "OR (lt.leave_period = 'Per Event' AND "
+                   + "(lt.eligible_sex = 'Any' OR lt.eligible_sex = e.sex)) ) "
                    + "ORDER BY lt.leave_type_id";
 
         try (Connection conn = DBConnection.getConnection()) {
@@ -140,8 +155,9 @@ public class LeaveBalanceDAO {
                 ensureAnnualBalances(conn, employeeId, year);
 
                 try (PreparedStatement ps = conn.prepareStatement(sql)) {
-                    ps.setInt(1, employeeId);
+                    ps.setInt(1, year);
                     ps.setInt(2, year);
+                    ps.setInt(3, employeeId);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             LeaveBalance lb = new LeaveBalance();
@@ -149,6 +165,7 @@ public class LeaveBalanceDAO {
                             lb.setEmployeeId(rs.getInt("employee_id"));
                             lb.setLeaveTypeId(rs.getInt("leave_type_id"));
                             lb.setLeaveName(rs.getString("leave_name"));
+                            lb.setLeavePeriod(rs.getString("leave_period"));
                             lb.setTotalLeaveCredits(rs.getDouble("total_leave_credits"));
                             lb.setUsedLeaveCredits(rs.getDouble("used_leave_credits"));
                             lb.setRemainingLeaveCredits(rs.getDouble("remaining_leave_credits"));

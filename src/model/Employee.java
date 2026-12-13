@@ -12,6 +12,7 @@ public class Employee {
     private String firstName;
     private String middleName;
     private String lastName;
+    private String sex; // Male or Female, as selected in the employee form
     private LocalDate dateOfBirth;
     private String contactNumber;
     private String homeAddress;
@@ -70,6 +71,14 @@ public class Employee {
 
     public void setLastName(String lastName) {
         this.lastName = lastName;
+    }
+
+    public String getSex() {
+        return sex;
+    }
+
+    public void setSex(String sex) {
+        this.sex = sex;
     }
 
     public LocalDate getDateOfBirth() {

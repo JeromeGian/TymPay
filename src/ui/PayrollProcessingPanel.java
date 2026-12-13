@@ -441,6 +441,7 @@ public class PayrollProcessingPanel extends JPanel {
             y = addSectionLabel("Earnings", y);
             y = addAmountRow("Basic pay", p.getBasicPay(), y, true, false);
             y = addAmountRow("Overtime pay", p.getOvertimePay(), y, true, false);
+            y = addAmountRow("Holiday / rest-day premium", p.getPremiumPay(), y, true, false);
             y = addDivider(y);
             y = addAmountRow("Gross pay", p.getGrossPay(), y, false, true);
 
@@ -449,7 +450,7 @@ public class PayrollProcessingPanel extends JPanel {
             y = addAmountRow("SSS", p.getSssContribution(), y, true, false);
             y = addAmountRow("PhilHealth", p.getPhilhealthContribution(), y, true, false);
             y = addAmountRow("Pag-IBIG", p.getPagibigContribution(), y, true, false);
-            y = addAmountRow("Withholding tax", p.getWithholdingTax(), y, true, false);
+            y = addAmountRow("Withholding tax (estimate)", p.getWithholdingTax(), y, true, false);
             y = addAmountRow("Attendance deductions", p.getLateAbsenceDeduction(), y, true, false);
             y = addDivider(y);
 

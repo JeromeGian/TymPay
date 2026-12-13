@@ -104,6 +104,7 @@ public class ManagerEmployeesPanel extends JPanel {
     private JTextField txtAddDob;
     private JTextField txtAddContact;
     private JTextField txtAddAddress;
+    private JComboBox<String> cmbAddSex;
     private JTextField txtAddEmpCode;
     private JTextField txtAddDateHired;
     private JTextField txtAddPosition;
@@ -121,6 +122,7 @@ public class ManagerEmployeesPanel extends JPanel {
     private JTextField txtEditDob;
     private JTextField txtEditContact;
     private JTextField txtEditAddress;
+    private JComboBox<String> cmbEditSex;
     private JTextField txtEditEmpCode;
     private JTextField txtEditDateHired;
     private JTextField txtEditPosition;
@@ -564,6 +566,8 @@ public class ManagerEmployeesPanel extends JPanel {
         fieldsList.setLayout(new BoxLayout(fieldsList, BoxLayout.Y_AXIS));
 
         addDetailRow(fieldsList, "Employee ID", getDisplayCode(selectedEmployee));
+        addDetailRow(fieldsList, "Sex", selectedEmployee.getSex() != null
+                ? selectedEmployee.getSex() : "Not recorded — edit employee profile");
         addDetailRow(fieldsList, "Type of employee",
                 selectedEmployee.getEmploymentStatus() != null
                         ? selectedEmployee.getEmploymentStatus()
@@ -698,7 +702,13 @@ public class ManagerEmployeesPanel extends JPanel {
         addFormGridItem(card, labeledField("Contact number *", txtAddContact), 0, 2, 1, false);
 
         txtAddAddress = createRoundedField();
-        addFormGridItem(card, labeledField("Home address", txtAddAddress), 1, 2, 2, false);
+        addFormGridItem(card, labeledField("Home address", txtAddAddress), 1, 2, 1, false);
+
+        cmbAddSex = new JComboBox<>(new String[] { "Select sex", "Male", "Female" });
+        cmbAddSex.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        cmbAddSex.setBackground(Color.WHITE);
+        cmbAddSex.setPreferredSize(new Dimension(210, 32));
+        addFormGridItem(card, labeledField("Sex *", cmbAddSex), 2, 2, 1, false);
 
         addFormGridItem(card, formSectionTitle("Employment details"), 0, 3, 3, true);
 
@@ -820,6 +830,7 @@ public class ManagerEmployeesPanel extends JPanel {
         txtAddDob.setText("");
         txtAddContact.setText("");
         txtAddAddress.setText("");
+        cmbAddSex.setSelectedIndex(0);
         txtAddEmpCode.setText("");
         txtAddDateHired.setText("");
         txtAddContractStartDate.setText("");
@@ -836,6 +847,8 @@ public class ManagerEmployeesPanel extends JPanel {
         String dobText = txtAddDob.getText().trim();
         String contact = txtAddContact.getText().trim();
         String address = txtAddAddress.getText().trim();
+        String sex = cmbAddSex.getSelectedIndex() > 0
+                ? (String) cmbAddSex.getSelectedItem() : null;
         String empCode = txtAddEmpCode.getText().trim();
         String hiredText = txtAddDateHired.getText().trim();
         String position = txtAddPosition.getText().trim();
@@ -863,7 +876,8 @@ public class ManagerEmployeesPanel extends JPanel {
         }
 
         if (firstName.isEmpty() || lastName.isEmpty() || dobText.isEmpty()
-                || contact.isEmpty() || hiredText.isEmpty() || position.isEmpty() || salaryText.isEmpty()) {
+                || contact.isEmpty() || hiredText.isEmpty() || position.isEmpty() || salaryText.isEmpty()
+                || sex == null) {
             JOptionPane.showMessageDialog(this,
                     "Please fill in all required fields marked with *.",
                     "Missing Information", JOptionPane.WARNING_MESSAGE);
@@ -926,6 +940,7 @@ public class ManagerEmployeesPanel extends JPanel {
         newEmp.setEmployeeCode(empCode);
         newEmp.setFirstName(firstName);
         newEmp.setLastName(lastName);
+        newEmp.setSex(sex);
         newEmp.setDateOfBirth(dob);
         newEmp.setContactNumber(contact);
         newEmp.setHomeAddress(address);
@@ -1005,7 +1020,13 @@ public class ManagerEmployeesPanel extends JPanel {
         addFormGridItem(card, labeledField("Contact number *", txtEditContact), 0, 2, 1, false);
 
         txtEditAddress = createRoundedField();
-        addFormGridItem(card, labeledField("Home address", txtEditAddress), 1, 2, 2, false);
+        addFormGridItem(card, labeledField("Home address", txtEditAddress), 1, 2, 1, false);
+
+        cmbEditSex = new JComboBox<>(new String[] { "Select sex", "Male", "Female" });
+        cmbEditSex.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        cmbEditSex.setBackground(Color.WHITE);
+        cmbEditSex.setPreferredSize(new Dimension(210, 32));
+        addFormGridItem(card, labeledField("Sex *", cmbEditSex), 2, 2, 1, false);
 
         addFormGridItem(card, formSectionTitle("Employment details"), 0, 3, 3, true);
 
@@ -1119,6 +1140,7 @@ public class ManagerEmployeesPanel extends JPanel {
         txtEditDob.setText(emp.getDateOfBirth() != null ? emp.getDateOfBirth().format(INPUT_DATE_FORMAT) : "");
         txtEditContact.setText(emp.getContactNumber() != null ? emp.getContactNumber() : "");
         txtEditAddress.setText(emp.getHomeAddress() != null ? emp.getHomeAddress() : "");
+        cmbEditSex.setSelectedItem(emp.getSex() != null ? emp.getSex() : "Select sex");
         txtEditEmpCode.setText(getDisplayCode(emp));
         txtEditDateHired.setText(emp.getDateHired() != null ? emp.getDateHired().format(INPUT_DATE_FORMAT) : "");
         txtEditContractStartDate.setText(emp.getContractStartDate() != null
@@ -1148,6 +1170,8 @@ public class ManagerEmployeesPanel extends JPanel {
         String dobText = txtEditDob.getText().trim();
         String contact = txtEditContact.getText().trim();
         String address = txtEditAddress.getText().trim();
+        String sex = cmbEditSex.getSelectedIndex() > 0
+                ? (String) cmbEditSex.getSelectedItem() : null;
         String empCode = txtEditEmpCode.getText().trim();
         String hiredText = txtEditDateHired.getText().trim();
         String position = txtEditPosition.getText().trim();
@@ -1175,7 +1199,8 @@ public class ManagerEmployeesPanel extends JPanel {
         }
 
         if (firstName.isEmpty() || lastName.isEmpty() || dobText.isEmpty()
-                || contact.isEmpty() || hiredText.isEmpty() || position.isEmpty() || salaryText.isEmpty()) {
+                || contact.isEmpty() || hiredText.isEmpty() || position.isEmpty() || salaryText.isEmpty()
+                || sex == null) {
             JOptionPane.showMessageDialog(this,
                     "Please fill in all required fields marked with *.",
                     "Missing Information", JOptionPane.WARNING_MESSAGE);
@@ -1214,6 +1239,7 @@ public class ManagerEmployeesPanel extends JPanel {
         editingEmployee.setEmployeeCode(empCode);
         editingEmployee.setFirstName(firstName);
         editingEmployee.setLastName(lastName);
+        editingEmployee.setSex(sex);
         editingEmployee.setDateOfBirth(dob);
         editingEmployee.setContactNumber(contact);
         editingEmployee.setHomeAddress(address);

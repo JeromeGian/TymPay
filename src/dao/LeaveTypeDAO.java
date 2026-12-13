@@ -60,8 +60,8 @@ public class LeaveTypeDAO {
             return false;
         }
         String sql = "INSERT INTO leave_types "
-                + "(leave_code, leave_name, total_days, leave_period, description) "
-                + "VALUES (?, ?, ?, ?, ?)";
+                + "(leave_code, leave_name, total_days, leave_period, eligible_sex, description) "
+                + "VALUES (?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -69,7 +69,8 @@ public class LeaveTypeDAO {
             ps.setString(2, leaveType.getLeaveName().trim());
             ps.setDouble(3, leaveType.getTotalDays());
             ps.setString(4, leaveType.getLeavePeriod().trim());
-            ps.setString(5, leaveType.getDescription());
+            ps.setString(5, normalizeEligibleSex(leaveType.getEligibleSex()));
+            ps.setString(6, leaveType.getDescription());
             return ps.executeUpdate() == 1;
         } catch (SQLException e) {
             e.printStackTrace();
@@ -82,7 +83,8 @@ public class LeaveTypeDAO {
             return false;
         }
         String sql = "UPDATE leave_types SET leave_code = ?, leave_name = ?, "
-                + "total_days = ?, leave_period = ?, description = ? WHERE leave_type_id = ?";
+                + "total_days = ?, leave_period = ?, eligible_sex = ?, description = ? "
+                + "WHERE leave_type_id = ?";
 
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -90,8 +92,9 @@ public class LeaveTypeDAO {
             ps.setString(2, leaveType.getLeaveName().trim());
             ps.setDouble(3, leaveType.getTotalDays());
             ps.setString(4, leaveType.getLeavePeriod().trim());
-            ps.setString(5, leaveType.getDescription());
-            ps.setInt(6, leaveType.getLeaveTypeId());
+            ps.setString(5, normalizeEligibleSex(leaveType.getEligibleSex()));
+            ps.setString(6, leaveType.getDescription());
+            ps.setInt(7, leaveType.getLeaveTypeId());
             return ps.executeUpdate() == 1;
         } catch (SQLException e) {
             e.printStackTrace();
@@ -120,7 +123,14 @@ public class LeaveTypeDAO {
                 && leaveType.getLeaveCode() != null && !leaveType.getLeaveCode().isBlank()
                 && leaveType.getLeaveName() != null && !leaveType.getLeaveName().isBlank()
                 && leaveType.getTotalDays() >= 0
-                && leaveType.getLeavePeriod() != null && !leaveType.getLeavePeriod().isBlank();
+                && leaveType.getLeavePeriod() != null && !leaveType.getLeavePeriod().isBlank()
+                && ("Any".equals(normalizeEligibleSex(leaveType.getEligibleSex()))
+                    || "Male".equals(normalizeEligibleSex(leaveType.getEligibleSex()))
+                    || "Female".equals(normalizeEligibleSex(leaveType.getEligibleSex())));
+    }
+
+    private String normalizeEligibleSex(String value) {
+        return value == null || value.isBlank() ? "Any" : value.trim();
     }
 
     private LeaveType mapLeaveType(ResultSet rs) throws SQLException {
@@ -130,6 +140,7 @@ public class LeaveTypeDAO {
         leaveType.setLeaveName(rs.getString("leave_name"));
         leaveType.setTotalDays(rs.getDouble("total_days"));
         leaveType.setLeavePeriod(rs.getString("leave_period"));
+        leaveType.setEligibleSex(rs.getString("eligible_sex"));
         leaveType.setDescription(rs.getString("description"));
         return leaveType;
     }

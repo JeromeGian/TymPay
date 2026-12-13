@@ -4,7 +4,8 @@ public class LeaveBalance {
     private int leaveBalanceId;
     private int employeeId;
     private int leaveTypeId;
-    private String leaveName; 
+    private String leaveName;
+    private String leavePeriod; // Annual or Per Event (Per Event rows are display-only entitlements)
     private double totalLeaveCredits;
     private double usedLeaveCredits;
     private double remainingLeaveCredits;
@@ -23,6 +24,9 @@ public class LeaveBalance {
 
     public String getLeaveName() { return leaveName; }
     public void setLeaveName(String leaveName) { this.leaveName = leaveName; }
+
+    public String getLeavePeriod() { return leavePeriod; }
+    public void setLeavePeriod(String leavePeriod) { this.leavePeriod = leavePeriod; }
 
     public double getTotalLeaveCredits() { return totalLeaveCredits; }
     public void setTotalLeaveCredits(double totalLeaveCredits) { this.totalLeaveCredits = totalLeaveCredits; }

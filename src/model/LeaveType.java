@@ -8,6 +8,7 @@ public class LeaveType {
     private String leaveName;
     private double totalDays;
     private String leavePeriod;
+    private String eligibleSex = "Any";
     private String description;
 
     public LeaveType() {
@@ -51,6 +52,14 @@ public class LeaveType {
 
     public void setLeavePeriod(String leavePeriod) {
         this.leavePeriod = leavePeriod;
+    }
+
+    public String getEligibleSex() {
+        return eligibleSex;
+    }
+
+    public void setEligibleSex(String eligibleSex) {
+        this.eligibleSex = eligibleSex;
     }
 
     public String getDescription() {

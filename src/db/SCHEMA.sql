@@ -29,6 +29,18 @@ CREATE TABLE shifts (
         CHECK (grace_period_minutes >= 0)
 );
 
+-- =====================================================
+-- 0A. NATIONAL HOLIDAY CALENDAR
+-- =====================================================
+
+CREATE TABLE holidays (
+    holiday_date DATE PRIMARY KEY,
+    holiday_name VARCHAR(150) NOT NULL,
+    holiday_type ENUM('Regular Holiday', 'Special Non-Working', 'Special Working') NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
 
 -- =====================================================
 -- 1. EMPLOYEES
@@ -40,6 +52,7 @@ CREATE TABLE employees (
     first_name VARCHAR(50) NOT NULL,
     middle_name VARCHAR(50) NULL,
     last_name VARCHAR(50) NOT NULL,
+    sex ENUM('Male', 'Female') NOT NULL,
     date_of_birth DATE NULL,
     contact_number VARCHAR(30) NULL,
     home_address VARCHAR(255) NULL,
@@ -211,6 +224,7 @@ CREATE TABLE leave_types (
     total_days DECIMAL(6,2) NOT NULL DEFAULT 0.00,
     leave_period ENUM('Annual', 'Per Event')
         NOT NULL DEFAULT 'Annual',
+    eligible_sex ENUM('Any', 'Male', 'Female') NOT NULL DEFAULT 'Any',
     description VARCHAR(255) NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 
@@ -402,6 +416,7 @@ CREATE TABLE payroll (
     pay_period_end DATE NOT NULL,
     basic_pay DECIMAL(12,2) NOT NULL DEFAULT 0.00,
     overtime_pay DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    premium_pay DECIMAL(12,2) NOT NULL DEFAULT 0.00,
     gross_pay DECIMAL(12,2) NOT NULL DEFAULT 0.00,
     total_deductions DECIMAL(12,2) NOT NULL DEFAULT 0.00,
     net_pay DECIMAL(12,2) NOT NULL DEFAULT 0.00,
@@ -424,6 +439,7 @@ CREATE TABLE payroll (
         CHECK (
             basic_pay >= 0.00
             AND overtime_pay >= 0.00
+            AND premium_pay >= 0.00
             AND gross_pay >= 0.00
             AND total_deductions >= 0.00
             AND net_pay >= 0.00
@@ -578,7 +594,54 @@ CREATE TABLE support_contacts (
 -- =====================================================
 
 INSERT INTO shifts (shift_name, start_time, end_time, grace_period_minutes)
-VALUES ('Standard Day Shift', '09:00:00', '17:00:00', 15);
+VALUES ('Standard Day Shift', '09:00:00', '18:00:00', 15);
+
+INSERT IGNORE INTO holidays (holiday_date, holiday_name, holiday_type) VALUES
+-- 2026: Proclamation No. 1006, Series of 2025
+('2026-01-01', 'New Year’s Day', 'Regular Holiday'),
+('2026-02-17', 'Chinese New Year', 'Special Non-Working'),
+('2026-02-25', 'EDSA People Power Revolution Anniversary', 'Special Working'),
+('2026-03-20', 'Eid’l Fitr', 'Regular Holiday'),
+('2026-04-02', 'Maundy Thursday', 'Regular Holiday'),
+('2026-04-03', 'Good Friday', 'Regular Holiday'),
+('2026-04-04', 'Black Saturday', 'Special Non-Working'),
+('2026-04-09', 'Araw ng Kagitingan', 'Regular Holiday'),
+('2026-05-01', 'Labor Day', 'Regular Holiday'),
+('2026-05-27', 'Eid’l Adha', 'Regular Holiday'),
+('2026-06-12', 'Independence Day', 'Regular Holiday'),
+('2026-08-21', 'Ninoy Aquino Day', 'Special Non-Working'),
+('2026-08-31', 'National Heroes Day', 'Regular Holiday'),
+('2026-11-01', 'All Saints’ Day', 'Special Non-Working'),
+('2026-11-02', 'All Souls’ Day', 'Special Non-Working'),
+('2026-11-30', 'Bonifacio Day', 'Regular Holiday'),
+('2026-12-08', 'Feast of the Immaculate Conception', 'Special Non-Working'),
+('2026-12-24', 'Christmas Eve', 'Special Non-Working'),
+('2026-12-25', 'Christmas Day', 'Regular Holiday'),
+('2026-12-30', 'Rizal Day', 'Regular Holiday'),
+('2026-12-31', 'Last Day of the Year', 'Special Non-Working'),
+-- 2027: Proclamation No. 1427, Series of 2026
+('2027-01-01', 'New Year’s Day', 'Regular Holiday'),
+('2027-02-06', 'Chinese New Year', 'Special Non-Working'),
+('2027-02-25', 'EDSA People Power Revolution Anniversary', 'Special Working'),
+('2027-03-25', 'Maundy Thursday', 'Regular Holiday'),
+('2027-03-26', 'Good Friday', 'Regular Holiday'),
+('2027-03-27', 'Black Saturday', 'Special Non-Working'),
+('2027-04-09', 'Araw ng Kagitingan', 'Regular Holiday'),
+('2027-05-01', 'Labor Day', 'Regular Holiday'),
+('2027-06-12', 'Independence Day', 'Regular Holiday'),
+('2027-08-21', 'Ninoy Aquino Day', 'Special Non-Working'),
+('2027-08-30', 'National Heroes Day', 'Regular Holiday'),
+('2027-11-01', 'All Saints’ Day', 'Special Non-Working'),
+('2027-11-02', 'All Souls’ Day', 'Special Non-Working'),
+('2027-11-30', 'Bonifacio Day', 'Regular Holiday'),
+('2027-12-08', 'Feast of the Immaculate Conception', 'Special Non-Working'),
+('2027-12-24', 'Christmas Eve', 'Special Non-Working'),
+('2027-12-25', 'Christmas Day', 'Regular Holiday'),
+('2027-12-30', 'Rizal Day', 'Regular Holiday'),
+('2027-12-31', 'Last Day of the Year', 'Special Non-Working');
+
+-- Eidul Fitr/Eidul Adha dates are intentionally added later, after official proclamations.
+
 
 INSERT INTO employees (
     employee_id,
@@ -586,14 +649,15 @@ INSERT INTO employees (
     first_name,
     middle_name,
     last_name,
+    sex,
     date_hired,
     employment_status,
     employee_status,
     shift_id
 )
 VALUES
-(1, 'EMP-2601', 'Beatrice', 'Gayle', 'Tadina', '2026-01-01', 'Regular', 'Active', 1),
-(2, 'EMP-2602', 'Jerome', 'Gian', 'Lambio', '2026-01-03', 'Regular', 'Active', 1);
+(1, 'EMP-2601', 'Beatrice', 'Gayle', 'Tadina', 'Female', '2026-01-01', 'Regular', 'Active', 1),
+(2, 'EMP-2602', 'Jerome', 'Gian', 'Lambio', 'Male', '2026-01-03', 'Regular', 'Active', 1);
 
 
 -- =====================================================
@@ -605,19 +669,20 @@ INSERT INTO leave_types (
     leave_name,
     total_days,
     leave_period,
+    eligible_sex,
     description
 )
 VALUES
-('SIL', 'Service Incentive', 5.00, 'Annual', 'Service Incentive Leave'),
-('EL', 'Emergency', 3.00, 'Annual', 'Emergency Leave'),
-('VL', 'Vacation', 15.00, 'Annual', 'Vacation Leave'),
-('SL', 'Sick', 15.00, 'Annual', 'Sick Leave'),
-('ML', 'Maternity', 105.00, 'Per Event', 'Maternity Leave'),
-('PL', 'Paternity', 7.00, 'Per Event', 'Paternity Leave'),
-('SPL', 'Solo Parent', 7.00, 'Annual', 'Solo Parent Leave'),
-('SLW', 'Special Leave for Women', 30.00, 'Per Event', 'Special Leave for Women'),
-('VAWC', 'VAWC', 10.00, 'Per Event', 'Violence Against Women and Their Children Leave'),
-('ADL', 'Adoption', 60.00, 'Per Event', 'Adoption Leave');
+('SIL', 'Service Incentive', 5.00, 'Annual', 'Any', 'Service Incentive Leave'),
+('EL', 'Emergency', 3.00, 'Annual', 'Any', 'Emergency Leave'),
+('VL', 'Vacation', 15.00, 'Annual', 'Any', 'Vacation Leave'),
+('SL', 'Sick', 15.00, 'Annual', 'Any', 'Sick Leave'),
+('ML', 'Maternity', 105.00, 'Per Event', 'Female', 'Maternity Leave'),
+('PL', 'Paternity', 7.00, 'Per Event', 'Male', 'Paternity Leave'),
+('SPL', 'Solo Parent', 7.00, 'Annual', 'Any', 'Solo Parent Leave'),
+('SLW', 'Special Leave for Women', 30.00, 'Per Event', 'Female', 'Special Leave for Women'),
+('VAWC', 'VAWC', 10.00, 'Per Event', 'Female', 'Violence Against Women and Their Children Leave'),
+('ADL', 'Adoption', 60.00, 'Per Event', 'Any', 'Adoption Leave');
 
 
 -- =====================================================

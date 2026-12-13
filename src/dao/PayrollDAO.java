@@ -5,6 +5,9 @@ import model.Employee;
 import model.Payroll;
 import model.PayrollDeduction;
 import model.SystemConstants;
+import service.AttendanceRules;
+import java.time.DayOfWeek;
+import java.time.LocalTime;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -30,14 +33,19 @@ public class PayrollDAO {
     /** Aggregated, finalized attendance inputs used by payroll calculation. */
     public static final class AttendancePayrollSummary {
         private final BigDecimal overtimeHours;
+        private final BigDecimal weightedOvertimeHours;
+        private final BigDecimal premiumWeightedHours;
         private final int absentDays;
         private final int halfDays;
         private final int lateMinutes;
         private final int undertimeMinutes;
 
-        public AttendancePayrollSummary(BigDecimal overtimeHours, int absentDays,
-                int halfDays, int lateMinutes, int undertimeMinutes) {
-            this.overtimeHours = overtimeHours == null ? BigDecimal.ZERO : overtimeHours;
+        public AttendancePayrollSummary(BigDecimal overtimeHours, BigDecimal weightedOvertimeHours,
+                BigDecimal premiumWeightedHours, int absentDays, int halfDays,
+                int lateMinutes, int undertimeMinutes) {
+            this.overtimeHours = safeHours(overtimeHours);
+            this.weightedOvertimeHours = safeHours(weightedOvertimeHours);
+            this.premiumWeightedHours = safeHours(premiumWeightedHours);
             this.absentDays = Math.max(0, absentDays);
             this.halfDays = Math.max(0, halfDays);
             this.lateMinutes = Math.max(0, lateMinutes);
@@ -45,10 +53,16 @@ public class PayrollDAO {
         }
 
         public BigDecimal getOvertimeHours() { return overtimeHours; }
+        public BigDecimal getWeightedOvertimeHours() { return weightedOvertimeHours; }
+        public BigDecimal getPremiumWeightedHours() { return premiumWeightedHours; }
         public int getAbsentDays() { return absentDays; }
         public int getHalfDays() { return halfDays; }
         public int getLateMinutes() { return lateMinutes; }
         public int getUndertimeMinutes() { return undertimeMinutes; }
+
+        private static BigDecimal safeHours(BigDecimal value) {
+            return value == null ? BigDecimal.ZERO : value.max(BigDecimal.ZERO);
+        }
     }
 
     /** Loads the active employee fields required to determine pay eligibility. */
@@ -86,57 +100,120 @@ public class PayrollDAO {
         }
     }
 
+    /** Counts scheduled workdays after excluding weekends and national non-working holidays. */
+    public int countScheduledWorkdays(LocalDate start, LocalDate end) throws SQLException {
+        long count = new HolidayCalendarDAO().countScheduledWeekdays(start, end);
+        if (count > Integer.MAX_VALUE) throw new SQLException("Scheduled workday count is too large.");
+        return (int) count;
+    }
+
     /**
-     * Reads only attendance information already written by Step 4 workflows.
-     * Missing/unfinalized days are not counted as absences; a Manager must first
-     * finalize the selected date as Absent.
+     * Reads finalized attendance rows and classifies each date for attendance deductions,
+     * ordinary/rest-day/holiday overtime, and additional holiday/rest-day premium pay.
      */
     public AttendancePayrollSummary getAttendancePayrollSummary(
-            int employeeId, LocalDate start, LocalDate end,
-            java.time.LocalTime graceCutoff, java.time.LocalTime scheduledEnd,
-            java.time.LocalTime lunchStart, java.time.LocalTime lunchEnd,
-            int scheduledPaidMinutes) throws SQLException {
-        String sql = "SELECT "
-                + "COALESCE(SUM(overtime_hours), 0) AS overtime_hours, "
-                + "COALESCE(SUM(CASE WHEN attendance_status = 'Absent' THEN 1 ELSE 0 END), 0) AS absent_days, "
-                + "COALESCE(SUM(CASE WHEN attendance_status = 'Half Day' THEN 1 ELSE 0 END), 0) AS half_days, "
-                // Payroll deductions begin after the configured grace cutoff.
-                + "COALESCE(SUM(CASE WHEN attendance_status = 'Late' AND time_in IS NOT NULL "
-                + "THEN GREATEST(TIMESTAMPDIFF(MINUTE, CONCAT(attendance_date, ' ', ?), "
-                + "CONCAT(attendance_date, ' ', time_in)), 0) ELSE 0 END), 0) AS late_minutes, "
-                // Exclude the unpaid lunch overlap and cap the amount at one normal shift.
-                + "COALESCE(SUM(CASE WHEN attendance_status IN ('Present', 'Late') "
-                + "AND time_out IS NOT NULL AND time_out < ? THEN LEAST(?, GREATEST( "
-                + "TIMESTAMPDIFF(MINUTE, CONCAT(attendance_date, ' ', time_out), "
-                + "CONCAT(attendance_date, ' ', ?)) - GREATEST(TIMESTAMPDIFF(MINUTE, "
-                + "CASE WHEN time_out > ? THEN CONCAT(attendance_date, ' ', time_out) "
-                + "ELSE CONCAT(attendance_date, ' ', ?) END, CONCAT(attendance_date, ' ', ?)), 0), 0)) "
-                + "ELSE 0 END), 0) AS undertime_minutes "
-                + "FROM attendance WHERE employee_id = ? AND attendance_date BETWEEN ? AND ?";
+            int employeeId, LocalDate start, LocalDate end) throws SQLException {
+        if (employeeId <= 0 || start == null || end == null || end.isBefore(start)) {
+            throw new IllegalArgumentException("Valid employee and attendance dates are required.");
+        }
+
+        String sql = "SELECT a.attendance_date, a.attendance_status, a.time_in, a.time_out, "
+                + "COALESCE(a.total_working_hours, 0) AS total_working_hours, "
+                + "COALESCE(a.overtime_hours, 0) AS overtime_hours, h.holiday_type "
+                + "FROM attendance a LEFT JOIN holidays h ON h.holiday_date = a.attendance_date "
+                + "WHERE a.employee_id = ? AND a.attendance_date BETWEEN ? AND ? "
+                + "ORDER BY a.attendance_date";
+
+        BigDecimal overtimeHours = BigDecimal.ZERO;
+        BigDecimal weightedOvertimeHours = BigDecimal.ZERO;
+        BigDecimal premiumWeightedHours = BigDecimal.ZERO;
+        int absentDays = 0;
+        int halfDays = 0;
+        int lateMinutes = 0;
+        int undertimeMinutes = 0;
+
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setTime(1, java.sql.Time.valueOf(graceCutoff));
-            ps.setTime(2, java.sql.Time.valueOf(scheduledEnd));
-            ps.setInt(3, scheduledPaidMinutes);
-            ps.setTime(4, java.sql.Time.valueOf(scheduledEnd));
-            ps.setTime(5, java.sql.Time.valueOf(lunchStart));
-            ps.setTime(6, java.sql.Time.valueOf(lunchStart));
-            ps.setTime(7, java.sql.Time.valueOf(lunchEnd));
-            ps.setInt(8, employeeId);
-            ps.setDate(9, Date.valueOf(start));
-            ps.setDate(10, Date.valueOf(end));
+            ps.setInt(1, employeeId);
+            ps.setDate(2, Date.valueOf(start));
+            ps.setDate(3, Date.valueOf(end));
+
             try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return new AttendancePayrollSummary(
-                            rs.getBigDecimal("overtime_hours"),
-                            rs.getInt("absent_days"),
-                            rs.getInt("half_days"),
-                            rs.getInt("late_minutes"),
-                            rs.getInt("undertime_minutes"));
+                while (rs.next()) {
+                    LocalDate date = rs.getDate("attendance_date").toLocalDate();
+                    DayOfWeek day = date.getDayOfWeek();
+                    boolean restDay = day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY;
+                    String holidayType = rs.getString("holiday_type");
+                    boolean regularHoliday = "Regular Holiday".equalsIgnoreCase(holidayType);
+                    boolean specialNonWorking = "Special Non-Working".equalsIgnoreCase(holidayType);
+                    boolean ordinaryScheduledDay = !restDay && !regularHoliday && !specialNonWorking;
+
+                    String status = rs.getString("attendance_status");
+                    LocalTime timeIn = rs.getTime("time_in") == null ? null : rs.getTime("time_in").toLocalTime();
+                    LocalTime timeOut = rs.getTime("time_out") == null ? null : rs.getTime("time_out").toLocalTime();
+
+                    if (ordinaryScheduledDay) {
+                        if ("Absent".equalsIgnoreCase(status)) absentDays++;
+                        if ("Half Day".equalsIgnoreCase(status)) halfDays++;
+                        if ("Late".equalsIgnoreCase(status) && timeIn != null) {
+                            lateMinutes += AttendanceRules.calculateDeductibleLateMinutes(timeIn);
+                        }
+                        if (("Present".equalsIgnoreCase(status) || "Late".equalsIgnoreCase(status))
+                                && timeOut != null) {
+                            undertimeMinutes += AttendanceRules.calculateUndertimeMinutes(timeOut);
+                        }
+                    }
+
+                    BigDecimal rowOvertime = zeroIfNull(rs.getBigDecimal("overtime_hours"))
+                            .max(BigDecimal.ZERO);
+                    overtimeHours = overtimeHours.add(rowOvertime);
+                    if (rowOvertime.signum() > 0) {
+                        weightedOvertimeHours = weightedOvertimeHours.add(
+                                rowOvertime.multiply(overtimeMultiplier(regularHoliday, specialNonWorking, restDay)));
+                    }
+
+                    BigDecimal workedHours = zeroIfNull(rs.getBigDecimal("total_working_hours"))
+                            .max(BigDecimal.ZERO).min(new BigDecimal("8.00"));
+                    BigDecimal premiumMultiplier = premiumMultiplier(regularHoliday, specialNonWorking, restDay);
+                    if (workedHours.signum() > 0 && premiumMultiplier.signum() > 0) {
+                        premiumWeightedHours = premiumWeightedHours.add(workedHours.multiply(premiumMultiplier));
+                    }
                 }
             }
         }
-        return new AttendancePayrollSummary(BigDecimal.ZERO, 0, 0, 0, 0);
+
+        return new AttendancePayrollSummary(overtimeHours, weightedOvertimeHours,
+                premiumWeightedHours, absentDays, halfDays, lateMinutes, undertimeMinutes);
+    }
+
+    /** Backward-compatible overload retained for older service callers. */
+    @Deprecated
+    public AttendancePayrollSummary getAttendancePayrollSummary(
+            int employeeId, LocalDate start, LocalDate end,
+            LocalTime graceCutoff, LocalTime scheduledEnd,
+            LocalTime lunchStart, LocalTime lunchEnd, int scheduledPaidMinutes) throws SQLException {
+        return getAttendancePayrollSummary(employeeId, start, end);
+    }
+
+    private BigDecimal overtimeMultiplier(boolean regularHoliday, boolean specialNonWorking, boolean restDay) {
+        if (regularHoliday && restDay) return new BigDecimal("3.38");
+        if (regularHoliday) return new BigDecimal("2.60");
+        if (specialNonWorking && restDay) return new BigDecimal("1.95");
+        if (specialNonWorking || restDay) return new BigDecimal("1.69");
+        return new BigDecimal("1.25");
+    }
+
+    /** Incremental premium above the monthly salary's ordinary base pay. */
+    private BigDecimal premiumMultiplier(boolean regularHoliday, boolean specialNonWorking, boolean restDay) {
+        if (regularHoliday && restDay) return new BigDecimal("1.60");
+        if (regularHoliday) return new BigDecimal("1.00");
+        if (specialNonWorking && restDay) return new BigDecimal("0.50");
+        if (specialNonWorking || restDay) return new BigDecimal("0.30");
+        return BigDecimal.ZERO;
+    }
+
+    private BigDecimal zeroIfNull(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
     }
 
     /**
@@ -257,8 +334,8 @@ public class PayrollDAO {
     private int insertPayrollWithinTransaction(Connection conn, Payroll payroll)
             throws SQLException {
         String sql = "INSERT INTO payroll (employee_id, pay_period_start, pay_period_end, "
-                + "basic_pay, overtime_pay, gross_pay, total_deductions, net_pay, payroll_status, processed_by) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Draft', NULL)";
+                + "basic_pay, overtime_pay, premium_pay, gross_pay, total_deductions, net_pay, payroll_status, processed_by) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Draft', NULL)";
         int payrollId;
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setInt(1, payroll.getEmployeeId());
@@ -266,9 +343,10 @@ public class PayrollDAO {
             ps.setDate(3, Date.valueOf(payroll.getPayPeriodEnd()));
             ps.setBigDecimal(4, safeMoney(payroll.getBasicPay()));
             ps.setBigDecimal(5, safeMoney(payroll.getOvertimePay()));
-            ps.setBigDecimal(6, safeMoney(payroll.getGrossPay()));
-            ps.setBigDecimal(7, safeMoney(payroll.getTotalDeductions()));
-            ps.setBigDecimal(8, safeMoney(payroll.getNetPay()));
+            ps.setBigDecimal(6, safeMoney(payroll.getPremiumPay()));
+            ps.setBigDecimal(7, safeMoney(payroll.getGrossPay()));
+            ps.setBigDecimal(8, safeMoney(payroll.getTotalDeductions()));
+            ps.setBigDecimal(9, safeMoney(payroll.getNetPay()));
             if (ps.executeUpdate() != 1) throw new SQLException("Unable to save payroll for employee " + payroll.getEmployeeId());
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 if (!keys.next()) throw new SQLException("MySQL did not return a payroll ID.");
@@ -321,9 +399,9 @@ public class PayrollDAO {
         validateNewPayroll(payroll);
 
         String insertPayrollSql = "INSERT INTO payroll "
-                + "(employee_id, pay_period_start, pay_period_end, basic_pay, overtime_pay, "
+                + "(employee_id, pay_period_start, pay_period_end, basic_pay, overtime_pay, premium_pay, "
                 + "gross_pay, total_deductions, net_pay, payroll_status, processed_by) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         String insertDeductionSql = "INSERT INTO payroll_deductions "
                 + "(payroll_id, deduction_name, deduction_amount, description) "
@@ -346,14 +424,15 @@ public class PayrollDAO {
                             ? Date.valueOf(payroll.getPayPeriodEnd()) : null);
                     stmt.setBigDecimal(4, safeMoney(payroll.getBasicPay()));
                     stmt.setBigDecimal(5, safeMoney(payroll.getOvertimePay()));
-                    stmt.setBigDecimal(6, safeMoney(payroll.getGrossPay()));
-                    stmt.setBigDecimal(7, safeMoney(payroll.getTotalDeductions()));
-                    stmt.setBigDecimal(8, safeMoney(payroll.getNetPay()));
-                    stmt.setString(9, payroll.getPayrollStatus() != null
+                    stmt.setBigDecimal(6, safeMoney(payroll.getPremiumPay()));
+                    stmt.setBigDecimal(7, safeMoney(payroll.getGrossPay()));
+                    stmt.setBigDecimal(8, safeMoney(payroll.getTotalDeductions()));
+                    stmt.setBigDecimal(9, safeMoney(payroll.getNetPay()));
+                    stmt.setString(10, payroll.getPayrollStatus() != null
                             ? payroll.getPayrollStatus() : Payroll.STATUS_DRAFT);
 
                     // processed_by records who releases the payroll, not who created a Draft.
-                    stmt.setNull(10, Types.INTEGER);
+                    stmt.setNull(11, Types.INTEGER);
 
                     int affected = stmt.executeUpdate();
                     if (affected == 0) {
@@ -439,6 +518,7 @@ public class PayrollDAO {
         }
         if (safeMoney(payroll.getBasicPay()).signum() < 0
                 || safeMoney(payroll.getOvertimePay()).signum() < 0
+                || safeMoney(payroll.getPremiumPay()).signum() < 0
                 || safeMoney(payroll.getTotalDeductions()).signum() < 0
                 || safeMoney(payroll.getNetPay()).signum() < 0) {
             throw new IllegalArgumentException("Payroll amounts cannot be negative.");
@@ -482,6 +562,7 @@ public class PayrollDAO {
 
                     p.setBasicPay(rs.getBigDecimal("basic_pay"));
                     p.setOvertimePay(rs.getBigDecimal("overtime_pay"));
+                    p.setPremiumPay(rs.getBigDecimal("premium_pay"));
                     p.setPayrollStatus(rs.getString("payroll_status"));
                     p.setProcessedBy(rs.getInt("processed_by"));
                     java.sql.Timestamp processedAt = rs.getTimestamp("processed_at");

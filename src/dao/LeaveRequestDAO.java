@@ -38,7 +38,7 @@ public class LeaveRequestDAO {
     public boolean submitRequest(LeaveRequest request) throws SQLException {
         validateBasicRequest(request);
 
-        String leaveTypeSql = "SELECT leave_period, total_days FROM leave_types "
+        String leaveTypeSql = "SELECT leave_period, total_days, eligible_sex FROM leave_types "
                 + "WHERE leave_type_id = ?";
         String insertSql = "INSERT INTO leave_requests "
                 + "(employee_id, leave_type_id, start_date, end_date, total_days, reason, request_status) "
@@ -52,6 +52,7 @@ public class LeaveRequestDAO {
                 validateEmploymentWindow(employment, request.getStartDate(), request.getEndDate(), true);
 
                 String leavePeriod;
+                String eligibleSex;
                 BigDecimal entitlement;
                 try (PreparedStatement ps = conn.prepareStatement(leaveTypeSql)) {
                     ps.setInt(1, request.getLeaveTypeId());
@@ -60,11 +61,13 @@ public class LeaveRequestDAO {
                             throw new IllegalArgumentException("The selected leave category no longer exists.");
                         }
                         leavePeriod = rs.getString("leave_period");
+                        eligibleSex = rs.getString("eligible_sex");
                         entitlement = rs.getBigDecimal("total_days");
                     }
                 }
 
-                validateLeaveDayCount(request.getStartDate(), request.getEndDate(),
+                validateSexEligibility(employment.sex, eligibleSex, false);
+                validateLeaveDayCount(conn, request.getStartDate(), request.getEndDate(),
                         request.getTotalDays(), leavePeriod, entitlement, false);
                 ensureNoOverlappingRequest(conn, request.getEmployeeId(), 0,
                         request.getStartDate(), request.getEndDate(), false);
@@ -182,7 +185,8 @@ public class LeaveRequestDAO {
         // lock order and reducing deadlock risk for concurrent leave submissions/reviews.
         String findEmployeeSql = "SELECT employee_id FROM leave_requests WHERE leave_request_id = ?";
         String selectSql = "SELECT lr.employee_id, lr.leave_type_id, lr.start_date, lr.end_date, "
-                + "lr.total_days, lr.request_status, lt.leave_period, lt.total_days AS leave_entitlement "
+                + "lr.total_days, lr.request_status, lt.leave_period, lt.total_days AS leave_entitlement, "
+                + "lt.eligible_sex "
                 + "FROM leave_requests lr JOIN leave_types lt ON lt.leave_type_id = lr.leave_type_id "
                 + "WHERE lr.leave_request_id = ? FOR UPDATE";
 
@@ -222,6 +226,7 @@ public class LeaveRequestDAO {
                 LocalDate endDate;
                 BigDecimal totalDays;
                 String leavePeriod;
+                String eligibleSex;
                 BigDecimal entitlement;
 
                 try (PreparedStatement ps = conn.prepareStatement(selectSql)) {
@@ -248,6 +253,7 @@ public class LeaveRequestDAO {
                         endDate = sqlEnd == null ? null : sqlEnd.toLocalDate();
                         totalDays = rs.getBigDecimal("total_days");
                         leavePeriod = rs.getString("leave_period");
+                        eligibleSex = rs.getString("eligible_sex");
                         entitlement = rs.getBigDecimal("leave_entitlement");
                     }
                 }
@@ -257,7 +263,8 @@ public class LeaveRequestDAO {
                 }
 
                 validateEmploymentWindow(employment, startDate, endDate, false);
-                validateLeaveDayCount(startDate, endDate, totalDays, leavePeriod, entitlement, true);
+                validateSexEligibility(employment.sex, eligibleSex, true);
+                validateLeaveDayCount(conn, startDate, endDate, totalDays, leavePeriod, entitlement, true);
                 ensureNoOverlappingRequest(conn, employeeId, leaveRequestId, startDate, endDate, true);
                 ensureNoConflictingAttendanceAdjustment(conn, employeeId, startDate, endDate, true);
 
@@ -357,9 +364,9 @@ public class LeaveRequestDAO {
         }
     }
 
-    private void validateLeaveDayCount(LocalDate startDate, LocalDate endDate,
+    private void validateLeaveDayCount(Connection conn, LocalDate startDate, LocalDate endDate,
                                        BigDecimal requestedDays, String leavePeriod,
-                                       BigDecimal entitlement, boolean approval) {
+                                       BigDecimal entitlement, boolean approval) throws SQLException {
         if (startDate == null || endDate == null || endDate.isBefore(startDate)
                 || startDate.getYear() != endDate.getYear()) {
             throw validationException(approval, "The leave dates are invalid or cross calendar years.");
@@ -369,7 +376,7 @@ public class LeaveRequestDAO {
             throw validationException(approval, "The leave day total or configured entitlement is invalid.");
         }
 
-        long calculatedDays = countLeaveDays(startDate, endDate, leavePeriod);
+        long calculatedDays = countLeaveDays(conn, startDate, endDate, leavePeriod);
         if (calculatedDays <= 0 || requestedDays.compareTo(BigDecimal.valueOf(calculatedDays)) != 0) {
             throw validationException(approval, "The submitted leave-day total does not match the selected dates. "
                     + "Re-submit the request using the current date-counting rules.");
@@ -385,23 +392,17 @@ public class LeaveRequestDAO {
         }
     }
 
-    private long countLeaveDays(LocalDate startDate, LocalDate endDate, String leavePeriod) {
+    private long countLeaveDays(Connection conn, LocalDate startDate, LocalDate endDate,
+                                String leavePeriod) throws SQLException {
         if ("Per Event".equalsIgnoreCase(leavePeriod)) {
             return java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate) + 1;
         }
-        long days = 0;
-        for (LocalDate date = startDate; !date.isAfter(endDate); date = date.plusDays(1)) {
-            if (date.getDayOfWeek() != DayOfWeek.SATURDAY
-                    && date.getDayOfWeek() != DayOfWeek.SUNDAY) {
-                days++;
-            }
-        }
-        return days;
+        return new HolidayCalendarDAO().countScheduledWeekdays(conn, startDate, endDate);
     }
 
     private EmploymentInfo loadEmploymentInfo(Connection conn, int employeeId, boolean requireActive)
             throws SQLException {
-        String sql = "SELECT date_hired, employment_status, employee_status, "
+        String sql = "SELECT date_hired, employment_status, employee_status, sex, "
                 + "contract_start_date, contract_end_date "
                 + "FROM employees WHERE employee_id = ? FOR UPDATE";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -422,9 +423,26 @@ public class LeaveRequestDAO {
                 return new EmploymentInfo(
                         hired == null ? null : hired.toLocalDate(),
                         rs.getString("employment_status"),
+                        rs.getString("sex"),
                         contractStart == null ? null : contractStart.toLocalDate(),
                         contractEnd == null ? null : contractEnd.toLocalDate());
             }
+        }
+    }
+
+    private void validateSexEligibility(String employeeSex, String requiredSex, boolean approval) {
+        String required = (requiredSex == null || requiredSex.isBlank()) ? "Any" : requiredSex;
+        if ("Any".equalsIgnoreCase(required)) {
+            return;
+        }
+        if (employeeSex == null || employeeSex.isBlank()) {
+            throw validationException(approval,
+                    "The employee's sex is not recorded. Ask the Manager to update the employee profile before this leave can be processed.");
+        }
+        if (!required.equalsIgnoreCase(employeeSex)) {
+            String message = "This leave category is restricted to " + required
+                    + " employees and is not applicable to the employee's recorded sex.";
+            throw validationException(approval, message);
         }
     }
 
@@ -534,13 +552,15 @@ public class LeaveRequestDAO {
     private static final class EmploymentInfo {
         private final LocalDate dateHired;
         private final String employmentStatus;
+        private final String sex;
         private final LocalDate contractStart;
         private final LocalDate contractEnd;
 
-        private EmploymentInfo(LocalDate dateHired, String employmentStatus,
+        private EmploymentInfo(LocalDate dateHired, String employmentStatus, String sex,
                                LocalDate contractStart, LocalDate contractEnd) {
             this.dateHired = dateHired;
             this.employmentStatus = employmentStatus;
+            this.sex = sex;
             this.contractStart = contractStart;
             this.contractEnd = contractEnd;
         }

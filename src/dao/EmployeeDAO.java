@@ -146,10 +146,10 @@ public class EmployeeDAO {
         }
 
         String insertEmployeeSql = "INSERT INTO employees "
-                + "(employee_code, first_name, middle_name, last_name, date_of_birth, contact_number, "
+                + "(employee_code, first_name, middle_name, last_name, sex, date_of_birth, contact_number, "
                 + "home_address, date_hired, position, department, employment_status, "
                 + "contract_start_date, contract_end_date, employee_status, basic_salary, shift_id) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         Connection conn = null;
         try {
@@ -169,28 +169,29 @@ public class EmployeeDAO {
                 ps.setString(2, emp.getFirstName());
                 ps.setString(3, emp.getMiddleName());
                 ps.setString(4, emp.getLastName());
+                ps.setString(5, emp.getSex());
 
                 if (emp.getDateOfBirth() != null) {
-                    ps.setDate(5, Date.valueOf(emp.getDateOfBirth()));
+                    ps.setDate(6, Date.valueOf(emp.getDateOfBirth()));
                 } else {
-                    ps.setNull(5, Types.DATE);
+                    ps.setNull(6, Types.DATE);
                 }
 
-                ps.setString(6, emp.getContactNumber());
-                ps.setString(7, emp.getHomeAddress());
-                ps.setDate(8, Date.valueOf(effectiveHireDate));
-                ps.setString(9, emp.getPosition());
-                ps.setString(10, emp.getDepartment());
-                ps.setString(11, employmentType);
-                setNullableDate(ps, 12, emp.getContractStartDate());
-                setNullableDate(ps, 13, emp.getContractEndDate());
-                ps.setString(14, accountStatus);
-                ps.setBigDecimal(15, emp.getBasicSalary() != null ? emp.getBasicSalary() : BigDecimal.ZERO);
+                ps.setString(7, emp.getContactNumber());
+                ps.setString(8, emp.getHomeAddress());
+                ps.setDate(9, Date.valueOf(effectiveHireDate));
+                ps.setString(10, emp.getPosition());
+                ps.setString(11, emp.getDepartment());
+                ps.setString(12, employmentType);
+                setNullableDate(ps, 13, emp.getContractStartDate());
+                setNullableDate(ps, 14, emp.getContractEndDate());
+                ps.setString(15, accountStatus);
+                ps.setBigDecimal(16, emp.getBasicSalary() != null ? emp.getBasicSalary() : BigDecimal.ZERO);
 
                 if (shiftId != null) {
-                    ps.setInt(16, shiftId);
+                    ps.setInt(17, shiftId);
                 } else {
-                    ps.setNull(16, Types.INTEGER);
+                    ps.setNull(17, Types.INTEGER);
                 }
 
                 int affectedRows = ps.executeUpdate();
@@ -261,6 +262,9 @@ public class EmployeeDAO {
         if (emp == null) return "Employee information is missing.";
         if (isBlank(emp.getFirstName())) return "First name is required.";
         if (isBlank(emp.getLastName())) return "Last name is required.";
+        if (!"Male".equals(emp.getSex()) && !"Female".equals(emp.getSex())) {
+            return "Please select the employee's sex (Male or Female).";
+        }
         if (emp.getFirstName().trim().length() > 50 || emp.getLastName().trim().length() > 50) {
             return "First and last names must not exceed 50 characters.";
         }
@@ -360,6 +364,10 @@ public class EmployeeDAO {
         if (emp == null) {
             return false;
         }
+        if (!"Male".equals(emp.getSex()) && !"Female".equals(emp.getSex())) {
+            System.err.println("Employee sex must be Male or Female.");
+            return false;
+        }
 
         boolean contractual = SystemConstants.EMPLOYMENT_CONTRACTUAL
                 .equals(emp.getEmploymentStatus());
@@ -373,7 +381,7 @@ public class EmployeeDAO {
         }
 
         String sql = "UPDATE employees SET "
-                + "employee_code = ?, first_name = ?, middle_name = ?, last_name = ?, "
+                + "employee_code = ?, first_name = ?, middle_name = ?, last_name = ?, sex = ?, "
                 + "date_of_birth = ?, contact_number = ?, home_address = ?, "
                 + "date_hired = ?, position = ?, department = ?, "
                 + "employment_status = ?, contract_start_date = ?, contract_end_date = ?, "
@@ -390,33 +398,34 @@ public class EmployeeDAO {
             ps.setString(2, emp.getFirstName());
             ps.setString(3, emp.getMiddleName());
             ps.setString(4, emp.getLastName());
+            ps.setString(5, emp.getSex());
 
             if (emp.getDateOfBirth() != null) {
-                ps.setDate(5, Date.valueOf(emp.getDateOfBirth()));
+                ps.setDate(6, Date.valueOf(emp.getDateOfBirth()));
             } else {
-                ps.setNull(5, Types.DATE);
+                ps.setNull(6, Types.DATE);
             }
 
-            ps.setString(6, emp.getContactNumber());
-            ps.setString(7, emp.getHomeAddress());
+            ps.setString(7, emp.getContactNumber());
+            ps.setString(8, emp.getHomeAddress());
 
             if (emp.getDateHired() != null) {
-                ps.setDate(8, Date.valueOf(emp.getDateHired()));
+                ps.setDate(9, Date.valueOf(emp.getDateHired()));
             } else {
-                ps.setNull(8, Types.DATE);
+                ps.setNull(9, Types.DATE);
             }
 
-            ps.setString(9, emp.getPosition());
-            ps.setString(10, emp.getDepartment());
-            ps.setString(11, emp.getEmploymentStatus() != null
+            ps.setString(10, emp.getPosition());
+            ps.setString(11, emp.getDepartment());
+            ps.setString(12, emp.getEmploymentStatus() != null
                     ? emp.getEmploymentStatus()
                     : SystemConstants.EMPLOYMENT_REGULAR);
-            setNullableDate(ps, 12, emp.getContractStartDate());
-            setNullableDate(ps, 13, emp.getContractEndDate());
-            ps.setBigDecimal(14, emp.getBasicSalary() != null
+            setNullableDate(ps, 13, emp.getContractStartDate());
+            setNullableDate(ps, 14, emp.getContractEndDate());
+            ps.setBigDecimal(15, emp.getBasicSalary() != null
                     ? emp.getBasicSalary()
                     : BigDecimal.ZERO);
-            ps.setInt(15, emp.getEmployeeId());
+            ps.setInt(16, emp.getEmployeeId());
 
             return ps.executeUpdate() > 0;
         } catch (SQLException ex) {
@@ -491,7 +500,7 @@ public class EmployeeDAO {
             } catch (SQLException ignored) {
             }
         }
-        return "9:00 AM - 5:00 PM";
+        return "9:00 AM - 6:00 PM";
     }
 
     private Integer getDefaultShiftId(Connection conn) {
@@ -532,6 +541,7 @@ public class EmployeeDAO {
         e.setFirstName(rs.getString("first_name"));
         e.setMiddleName(rs.getString("middle_name"));
         e.setLastName(rs.getString("last_name"));
+        e.setSex(rs.getString("sex"));
 
         Date dob = rs.getDate("date_of_birth");
         if (dob != null) {

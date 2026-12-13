@@ -365,8 +365,7 @@ public class AttendanceDAO {
              PreparedStatement insert = conn.prepareStatement(insertSql)) {
 
             for (LocalDate date = startDate; !date.isAfter(endDate); date = date.plusDays(1)) {
-                if (date.getDayOfWeek() == DayOfWeek.SATURDAY
-                        || date.getDayOfWeek() == DayOfWeek.SUNDAY) {
+                if (!new HolidayCalendarDAO().isScheduledWeekday(conn, date)) {
                     continue;
                 }
 
@@ -479,10 +478,9 @@ public class AttendanceDAO {
     }
 
     /**
-     * Finalizes a completed weekday by inserting Absent rows for eligible active
-     * employees who have no attendance row for that date. Manager authorization
-     * and inserts are performed in one transaction. Public holidays are not
-     * yet modeled, so the Manager must verify the selected date was a workday.
+     * Finalizes a completed scheduled weekday by inserting Absent rows for eligible
+     * active employees who have no attendance row for that date. National non-working
+     * holidays and weekends are rejected using the shared holiday calendar.
      */
     public int markAbsencesForDate(LocalDate date, int managerUserId) throws SQLException {
         if (date == null || managerUserId <= 0) {
@@ -491,11 +489,6 @@ public class AttendanceDAO {
         if (!date.isBefore(LocalDate.now())) {
             throw new IllegalArgumentException("Only a completed date before today can be finalized.");
         }
-        if (date.getDayOfWeek() == DayOfWeek.SATURDAY
-                || date.getDayOfWeek() == DayOfWeek.SUNDAY) {
-            throw new IllegalArgumentException("Absence finalization is only available for weekdays.");
-        }
-
         try (Connection conn = DBConnection.getConnection()) {
             boolean originalAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
@@ -510,6 +503,11 @@ public class AttendanceDAO {
                             throw new IllegalStateException("Only an active Manager can finalize attendance.");
                         }
                     }
+                }
+
+                if (!new HolidayCalendarDAO().isScheduledWeekday(conn, date)) {
+                    throw new IllegalArgumentException(
+                            "Absence finalization is only available for scheduled workdays, excluding weekends and national non-working holidays.");
                 }
 
                 String insertSql = "INSERT INTO attendance "
