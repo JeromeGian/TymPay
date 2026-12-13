@@ -629,8 +629,9 @@ public class ManagerAttendancePanel extends JPanel {
         view.setBorder(BorderFactory.createEmptyBorder(18, 20, 20, 20));
 
         // Top Bar: Title + Back Button + Status Filter
-        JPanel topBar = new JPanel(new BorderLayout(12, 8));
+        JPanel topBar = new JPanel();
         topBar.setOpaque(false);
+        topBar.setLayout(new BoxLayout(topBar, BoxLayout.Y_AXIS));
 
         JPanel titleBox = new JPanel();
         titleBox.setOpaque(false);
@@ -648,9 +649,11 @@ public class ManagerAttendancePanel extends JPanel {
         lblDate.setForeground(ManagerDashboardPanel.GRAY_TEXT);
         titleBox.add(lblDate);
 
-        topBar.add(titleBox, BorderLayout.WEST);
+        titleBox.setAlignmentX(Component.LEFT_ALIGNMENT);
+        topBar.add(titleBox);
+        topBar.add(Box.createVerticalStrut(10));
 
-        JPanel controlsBox = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 6));
+        JPanel controlsBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 4));
         controlsBox.setOpaque(false);
 
         txtHistoryStart = new JTextField(LocalDate.now().minusDays(30).format(HISTORY_DATE), 8);
@@ -689,7 +692,8 @@ public class ManagerAttendancePanel extends JPanel {
         btnBack.addActionListener(e -> cardLayout.show(cardHost, CARD_OVERVIEW));
         controlsBox.add(btnBack);
 
-        topBar.add(controlsBox, BorderLayout.EAST);
+        controlsBox.setAlignmentX(Component.LEFT_ALIGNMENT);
+        topBar.add(controlsBox);
         view.add(topBar, BorderLayout.NORTH);
 
         // Center Table Card

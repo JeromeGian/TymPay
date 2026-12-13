@@ -1024,7 +1024,6 @@ public class ManagerEmployeesPanel extends JPanel {
         newEmp.setEmployeeCode(empCode);
         newEmp.setFirstName(firstName);
         newEmp.setLastName(lastName);
-        newEmp.setMiddleName(null);
         newEmp.setSex(sex);
         newEmp.setDateOfBirth(dob);
         newEmp.setContactNumber(contact);
@@ -1363,7 +1362,6 @@ public class ManagerEmployeesPanel extends JPanel {
         editingEmployee.setEmployeeCode(empCode);
         editingEmployee.setFirstName(firstName);
         editingEmployee.setLastName(lastName);
-        editingEmployee.setMiddleName(null);
         editingEmployee.setSex(sex);
         editingEmployee.setDateOfBirth(dob);
         editingEmployee.setContactNumber(contact);
@@ -1462,11 +1460,12 @@ public class ManagerEmployeesPanel extends JPanel {
     }
 
     private JLabel createSalaryRangeLabel() {
-        JLabel label = new JLabel("<html><div style='width:190px'>Select a position to view the salary range.</div></html>");
-        label.setFont(new Font("SansSerif", Font.ITALIC, 10));
-        label.setPreferredSize(new Dimension(205, 34));
-        label.setMinimumSize(new Dimension(180, 30));
-        label.setForeground(ManagerDashboardPanel.GRAY_TEXT);
+        JLabel label = new JLabel("<html><div style='width:205px'>SALARY RANGE<br>Select a position to view the allowed monthly salary.</div></html>");
+        label.setFont(new Font("SansSerif", Font.PLAIN, 10));
+        label.setPreferredSize(new Dimension(210, 34));
+        label.setMinimumSize(new Dimension(190, 34));
+        label.setForeground(new Color(45, 83, 120));
+        label.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
         return label;
     }
 
@@ -1477,6 +1476,8 @@ public class ManagerEmployeesPanel extends JPanel {
         combo.addActionListener(e -> updateSalaryRange(combo, rangeLabel));
         panel.add(combo);
         panel.add(rangeLabel);
+        panel.setPreferredSize(new Dimension(210, 66));
+        panel.setMinimumSize(new Dimension(180, 66));
         updateSalaryRange(combo, rangeLabel);
         return panel;
     }
@@ -1484,8 +1485,9 @@ public class ManagerEmployeesPanel extends JPanel {
     private void updateSalaryRange(JComboBox<JobPosition> combo, JLabel label) {
         if (combo == null || label == null) return;
         JobPosition position = (JobPosition) combo.getSelectedItem();
-        String range = position == null ? "No position selected." : position.getRangeLabel();
-        label.setText("<html><div style='width:190px'>" + range + "</div></html>");
+        String range = position == null ? "Select a position to view the allowed monthly salary."
+                : "Allowed monthly salary: " + position.getRangeLabel();
+        label.setText("<html><div style='width:205px'><b>" + range + "</b></div></html>");
     }
 
     private JPanel createContractDateSection(JTextField startField, JTextField endField) {
@@ -1751,7 +1753,12 @@ public class ManagerEmployeesPanel extends JPanel {
         lbl.setForeground(Color.BLACK);
         box.add(lbl, BorderLayout.NORTH);
 
-        input.setPreferredSize(new Dimension(0, 32));
+        if (input instanceof JPanel) {
+            Dimension preferred = input.getPreferredSize();
+            input.setPreferredSize(new Dimension(0, Math.max(32, preferred.height)));
+        } else {
+            input.setPreferredSize(new Dimension(0, 32));
+        }
         box.add(input, BorderLayout.CENTER);
         return box;
     }

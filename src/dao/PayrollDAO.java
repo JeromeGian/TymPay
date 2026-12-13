@@ -33,7 +33,7 @@ public class PayrollDAO {
 
     /** Loads the active employee fields required to determine pay eligibility. */
     public Employee getEmployeeForPayroll(int employeeId) throws SQLException {
-        String sql = "SELECT employee_id, employee_code, first_name, middle_name, last_name, "
+        String sql = "SELECT employee_id, employee_code, first_name, last_name, "
                 + "date_hired, contract_start_date, contract_end_date, position, department, "
                 + "employment_status, employee_status, basic_salary "
                 + "FROM employees WHERE employee_id = ?";
@@ -48,7 +48,6 @@ public class PayrollDAO {
                 employee.setEmployeeId(rs.getInt("employee_id"));
                 employee.setEmployeeCode(rs.getString("employee_code"));
                 employee.setFirstName(rs.getString("first_name"));
-                employee.setMiddleName(rs.getString("middle_name"));
                 employee.setLastName(rs.getString("last_name"));
                 Date dateHired = rs.getDate("date_hired");
                 employee.setDateHired(dateHired == null ? null : dateHired.toLocalDate());
@@ -564,7 +563,7 @@ public class PayrollDAO {
         List<Payroll> list = new ArrayList<>();
         Map<Integer, Payroll> byPayrollId = new HashMap<>();
 
-        String sql = "SELECT p.*, e.first_name, e.middle_name, e.last_name, e.position "
+        String sql = "SELECT p.*, e.first_name, e.last_name, e.position "
                 + "FROM payroll p "
                 + "LEFT JOIN employees e ON p.employee_id = e.employee_id "
                 + "WHERE p.pay_period_start = ? AND p.pay_period_end = ? "
@@ -585,7 +584,6 @@ public class PayrollDAO {
                     p.setEmployeeId(rs.getInt("employee_id"));
                     p.setEmployeeName(formatFullName(
                             rs.getString("first_name"),
-                            rs.getString("middle_name"),
                             rs.getString("last_name")
                     ));
                     p.setPosition(rs.getString("position"));
@@ -730,24 +728,10 @@ public class PayrollDAO {
         return BigDecimal.ZERO;
     }
 
-    private String formatFullName(String first, String middle, String last) {
-        StringBuilder sb = new StringBuilder();
-        if (first != null && !first.isBlank()) {
-            sb.append(first.trim());
-        }
-        if (middle != null && !middle.isBlank()) {
-            if (sb.length() > 0) {
-                sb.append(" ");
-            }
-            sb.append(middle.trim());
-        }
-        if (last != null && !last.isBlank()) {
-            if (sb.length() > 0) {
-                sb.append(" ");
-            }
-            sb.append(last.trim());
-        }
-        return sb.toString();
+    private String formatFullName(String first, String last) {
+        String given = first == null ? "" : first.trim();
+        String family = last == null ? "" : last.trim();
+        return (given + " " + family).trim();
     }
 
     private BigDecimal safeMoney(BigDecimal value) {

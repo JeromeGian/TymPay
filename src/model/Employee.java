@@ -10,7 +10,6 @@ public class Employee {
 
     //------------------ Personal Info ------------------
     private String firstName;
-    private String middleName;
     private String lastName;
     private String sex; // Male or Female, as selected in the employee form
     private LocalDate dateOfBirth;
@@ -55,14 +54,6 @@ public class Employee {
 
     public void setFirstName(String firstName) {
         this.firstName = firstName;
-    }
-
-    public String getMiddleName() {
-        return middleName;
-    }
-
-    public void setMiddleName(String middleName) {
-        this.middleName = middleName;
     }
 
     public String getLastName() {

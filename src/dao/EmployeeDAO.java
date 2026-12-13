@@ -154,7 +154,6 @@ public class EmployeeDAO {
         // Normalize user-entered strings before saving them.
         emp.setFirstName(emp.getFirstName().trim());
         emp.setLastName(emp.getLastName().trim());
-        emp.setMiddleName(null); // Middle name is no longer collected or used by the employee UI.
         emp.setEmployeeCode(trimToNull(emp.getEmployeeCode()));
         emp.setContactNumber(trimToNull(emp.getContactNumber()));
         emp.setHomeAddress(trimToNull(emp.getHomeAddress()));
@@ -175,10 +174,10 @@ public class EmployeeDAO {
         }
 
         String insertEmployeeSql = "INSERT INTO employees "
-                + "(employee_code, first_name, middle_name, last_name, sex, date_of_birth, contact_number, "
+                + "(employee_code, first_name, last_name, sex, date_of_birth, contact_number, "
                 + "home_address, date_hired, position, department, employment_status, "
                 + "contract_start_date, contract_end_date, employee_status, basic_salary, shift_id) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         Connection conn = null;
         try {
@@ -194,31 +193,30 @@ public class EmployeeDAO {
             try (PreparedStatement ps = conn.prepareStatement(insertEmployeeSql, Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, code);
                 ps.setString(2, emp.getFirstName());
-                ps.setString(3, emp.getMiddleName());
-                ps.setString(4, emp.getLastName());
-                ps.setString(5, emp.getSex());
+                ps.setString(3, emp.getLastName());
+                ps.setString(4, emp.getSex());
 
                 if (emp.getDateOfBirth() != null) {
-                    ps.setDate(6, Date.valueOf(emp.getDateOfBirth()));
+                    ps.setDate(5, Date.valueOf(emp.getDateOfBirth()));
                 } else {
-                    ps.setNull(6, Types.DATE);
+                    ps.setNull(5, Types.DATE);
                 }
 
-                ps.setString(7, emp.getContactNumber());
-                ps.setString(8, emp.getHomeAddress());
-                ps.setDate(9, Date.valueOf(effectiveHireDate));
-                ps.setString(10, emp.getPosition());
-                ps.setString(11, emp.getDepartment());
-                ps.setString(12, employmentType);
-                setNullableDate(ps, 13, emp.getContractStartDate());
-                setNullableDate(ps, 14, emp.getContractEndDate());
-                ps.setString(15, accountStatus);
-                ps.setBigDecimal(16, emp.getBasicSalary() != null ? emp.getBasicSalary() : BigDecimal.ZERO);
+                ps.setString(6, emp.getContactNumber());
+                ps.setString(7, emp.getHomeAddress());
+                ps.setDate(8, Date.valueOf(effectiveHireDate));
+                ps.setString(9, emp.getPosition());
+                ps.setString(10, emp.getDepartment());
+                ps.setString(11, employmentType);
+                setNullableDate(ps, 12, emp.getContractStartDate());
+                setNullableDate(ps, 13, emp.getContractEndDate());
+                ps.setString(14, accountStatus);
+                ps.setBigDecimal(15, emp.getBasicSalary() != null ? emp.getBasicSalary() : BigDecimal.ZERO);
 
                 if (shiftId != null) {
-                    ps.setInt(17, shiftId);
+                    ps.setInt(16, shiftId);
                 } else {
-                    ps.setNull(17, Types.INTEGER);
+                    ps.setNull(16, Types.INTEGER);
                 }
 
                 int affectedRows = ps.executeUpdate();
@@ -374,25 +372,10 @@ public class EmployeeDAO {
         return value.trim();
     }
 
-    /** Preserved original overload for backward compatibility. */
-    public boolean addEmployee(String firstName, String middleName, String lastName,
-                               LocalDate dateHired, String employmentStatus, String employeeStatus,
-                               int employeePin) {
-        Employee emp = new Employee();
-        emp.setFirstName(firstName);
-        emp.setMiddleName(middleName);
-        emp.setLastName(lastName);
-        emp.setDateHired(dateHired);
-        emp.setEmploymentStatus(employmentStatus);
-        emp.setEmployeeStatus(employeeStatus);
-        return addEmployee(emp, employeePin) != null;
-    }
-
     public boolean updateEmployee(Employee emp) {
         if (emp == null) {
             return false;
         }
-        emp.setMiddleName(null); // Prevent legacy middle-name data from reappearing in updated records.
         if (!"Male".equals(emp.getSex()) && !"Female".equals(emp.getSex())) {
             System.err.println("Employee sex must be Male or Female.");
             return false;
@@ -425,7 +408,7 @@ public class EmployeeDAO {
         }
 
         String sql = "UPDATE employees SET "
-                + "employee_code = ?, first_name = ?, middle_name = ?, last_name = ?, sex = ?, "
+                + "employee_code = ?, first_name = ?, last_name = ?, sex = ?, "
                 + "date_of_birth = ?, contact_number = ?, home_address = ?, "
                 + "date_hired = ?, position = ?, department = ?, "
                 + "employment_status = ?, contract_start_date = ?, contract_end_date = ?, "
@@ -440,36 +423,35 @@ public class EmployeeDAO {
                     : null;
             ps.setString(1, code);
             ps.setString(2, emp.getFirstName());
-            ps.setString(3, emp.getMiddleName());
-            ps.setString(4, emp.getLastName());
-            ps.setString(5, emp.getSex());
+            ps.setString(3, emp.getLastName());
+            ps.setString(4, emp.getSex());
 
             if (emp.getDateOfBirth() != null) {
-                ps.setDate(6, Date.valueOf(emp.getDateOfBirth()));
+                ps.setDate(5, Date.valueOf(emp.getDateOfBirth()));
             } else {
-                ps.setNull(6, Types.DATE);
+                ps.setNull(5, Types.DATE);
             }
 
-            ps.setString(7, emp.getContactNumber());
-            ps.setString(8, emp.getHomeAddress());
+            ps.setString(6, emp.getContactNumber());
+            ps.setString(7, emp.getHomeAddress());
 
             if (emp.getDateHired() != null) {
-                ps.setDate(9, Date.valueOf(emp.getDateHired()));
+                ps.setDate(8, Date.valueOf(emp.getDateHired()));
             } else {
-                ps.setNull(9, Types.DATE);
+                ps.setNull(8, Types.DATE);
             }
 
-            ps.setString(10, emp.getPosition());
-            ps.setString(11, emp.getDepartment());
-            ps.setString(12, emp.getEmploymentStatus() != null
+            ps.setString(9, emp.getPosition());
+            ps.setString(10, emp.getDepartment());
+            ps.setString(11, emp.getEmploymentStatus() != null
                     ? emp.getEmploymentStatus()
                     : SystemConstants.EMPLOYMENT_REGULAR);
-            setNullableDate(ps, 13, emp.getContractStartDate());
-            setNullableDate(ps, 14, emp.getContractEndDate());
-            ps.setBigDecimal(15, emp.getBasicSalary() != null
+            setNullableDate(ps, 12, emp.getContractStartDate());
+            setNullableDate(ps, 13, emp.getContractEndDate());
+            ps.setBigDecimal(14, emp.getBasicSalary() != null
                     ? emp.getBasicSalary()
                     : BigDecimal.ZERO);
-            ps.setInt(16, emp.getEmployeeId());
+            ps.setInt(15, emp.getEmployeeId());
 
             return ps.executeUpdate() > 0;
         } catch (SQLException ex) {
@@ -583,7 +565,6 @@ public class EmployeeDAO {
         e.setEmployeeCode(code != null && !code.isBlank() ? code : String.format("EMP-%03d", id));
 
         e.setFirstName(rs.getString("first_name"));
-        e.setMiddleName(rs.getString("middle_name"));
         e.setLastName(rs.getString("last_name"));
         e.setSex(rs.getString("sex"));
 

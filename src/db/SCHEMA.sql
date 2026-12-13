@@ -75,7 +75,6 @@ CREATE TABLE IF NOT EXISTS employees (
     employee_id INT AUTO_INCREMENT PRIMARY KEY,
     employee_code VARCHAR(30) NULL UNIQUE,
     first_name VARCHAR(50) NOT NULL,
-    middle_name VARCHAR(50) NULL,
     last_name VARCHAR(50) NOT NULL,
     sex ENUM('Male', 'Female') NOT NULL,
     date_of_birth DATE NULL,

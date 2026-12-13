@@ -36,13 +36,13 @@ public final class DatabaseInitializer {
         }
         try (Connection conn = DBConnection.getConnection()) {
             int currentVersion = getCurrentSchemaVersion(conn);
-            if (currentVersion < 13) {
+            if (currentVersion < 14) {
                 // Execute the IF NOT EXISTS schema on fresh installs and incomplete/
                 // older installations. Seed statements are idempotent and migration
                 // metadata is recorded only after every required operation succeeds.
                 executeSchema(conn);
                 ensureRuntimeTables(conn);
-                recordVersion(conn, 13);
+                recordVersion(conn, 14);
             }
             // Restore only a missing default account; never reset an existing password.
             ensureDefaultAccounts(conn);
@@ -92,6 +92,8 @@ public final class DatabaseInitializer {
         addColumnIfMissing(conn, "leave_types", "day_count_rule", "ENUM('WORKING_DAYS','CALENDAR_DAYS','CALENDAR_MONTHS') NOT NULL DEFAULT 'WORKING_DAYS'");
         addColumnIfMissing(conn, "leave_types", "eligibility_note", "VARCHAR(500) NULL");
         addColumnIfMissing(conn, "leave_types", "requires_manager_verification", "BOOLEAN NOT NULL DEFAULT FALSE");
+        // Step 14: remove the unused employee middle-name column from existing installations.
+        dropColumnIfExists(conn, "employees", "middle_name");
         try (Statement st = conn.createStatement()) {
             st.executeUpdate("INSERT INTO job_positions (position_name, minimum_salary, maximum_salary) VALUES "
                     + "('IT Helpdesk / Technical Support',17700,22500),('Junior Software Developer',27000,32000),"
@@ -107,6 +109,14 @@ public final class DatabaseInitializer {
 
     private static void addColumnIfMissing(Connection c, String table, String column, String definition) throws SQLException {
         if (!columnExists(c, table, column)) try (Statement st = c.createStatement()) { st.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition); }
+    }
+
+    private static void dropColumnIfExists(Connection c, String table, String column) throws SQLException {
+        if (columnExists(c, table, column)) {
+            try (Statement st = c.createStatement()) {
+                st.execute("ALTER TABLE " + table + " DROP COLUMN " + column);
+            }
+        }
     }
     private static int getCurrentSchemaVersion(Connection c) throws SQLException {
         if (!tableExists(c, "schema_version")) return 0;
