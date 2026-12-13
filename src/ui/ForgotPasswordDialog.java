@@ -38,6 +38,7 @@ public class ForgotPasswordDialog extends JDialog {
 
     public ForgotPasswordDialog(Window owner) {
         super(owner, "Forgot Password", Dialog.ModalityType.APPLICATION_MODAL);
+        WindowIcon.apply(this);
 
         setUndecorated(true);
         setSize(470, 362);

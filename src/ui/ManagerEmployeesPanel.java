@@ -1544,6 +1544,7 @@ public class ManagerEmployeesPanel extends JPanel {
 
         Window owner = SwingUtilities.getWindowAncestor(this);
         JDialog dialog = new JDialog(owner, "Select date", Dialog.ModalityType.APPLICATION_MODAL);
+        WindowIcon.apply(dialog);
         dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
         dialog.setLayout(new BorderLayout(8, 8));
 

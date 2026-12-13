@@ -25,6 +25,7 @@ public final class DatePickerDialog {
     public static LocalDate chooseDate(Component parent, LocalDate initialDate) {
         Window owner = parent == null ? null : SwingUtilities.getWindowAncestor(parent);
         JDialog dialog = new JDialog(owner, "Choose date", Dialog.ModalityType.APPLICATION_MODAL);
+        WindowIcon.apply(dialog);
         dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
         dialog.setMinimumSize(new java.awt.Dimension(390, 390));
         dialog.setPreferredSize(new java.awt.Dimension(390, 390));

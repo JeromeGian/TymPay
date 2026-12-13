@@ -35,6 +35,7 @@ public class MainFrame extends JFrame {
     public MainFrame() {
 
         setTitle("TymPay");
+        WindowIcon.apply(this);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setResizable(false);
 
