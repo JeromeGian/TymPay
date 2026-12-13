@@ -17,6 +17,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +30,8 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTextField;
+import javax.swing.JButton;
 import javax.swing.Scrollable;
 import javax.swing.SwingConstants;
 import javax.swing.table.DefaultTableModel;
@@ -66,7 +69,12 @@ public class ManagerAttendancePanel extends JPanel {
     private final Runnable onDataChanged;
 
     private List<Attendance> records = new ArrayList<>();
+    private List<Attendance> historyRecords = new ArrayList<>();
+    private boolean historyLoaded = false;
     private List<PendingAdjustmentItem> pendingItems = new ArrayList<>();
+    private JTextField txtHistoryStart;
+    private JTextField txtHistoryEnd;
+    private static final DateTimeFormatter HISTORY_DATE = DateTimeFormatter.ofPattern("MM/dd/yyyy");
 
     private final CardLayout cardLayout = new CardLayout();
     private final JPanel cardHost = new JPanel(cardLayout);
@@ -89,6 +97,8 @@ public class ManagerAttendancePanel extends JPanel {
         this.onDataChanged = onDataChanged;
         if (initialRecords != null) {
             this.records = initialRecords;
+            this.historyRecords = new ArrayList<>(initialRecords);
+            this.historyLoaded = false;
         }
 
         setPreferredSize(new Dimension(
@@ -109,6 +119,8 @@ public class ManagerAttendancePanel extends JPanel {
 
     public void setAttendanceData(List<Attendance> updatedRecords) {
         this.records = (updatedRecords != null) ? updatedRecords : new ArrayList<>();
+        this.historyRecords = new ArrayList<>(this.records);
+        this.historyLoaded = false;
         refreshAll();
     }
 
@@ -149,7 +161,7 @@ public class ManagerAttendancePanel extends JPanel {
         titleBox.setOpaque(false);
         titleBox.setLayout(new BoxLayout(titleBox, BoxLayout.Y_AXIS));
 
-        JLabel lblTitle = new JLabel("Attendance");
+        JLabel lblTitle = new JLabel("Attendance History");
         lblTitle.setFont(new Font("SansSerif", Font.BOLD, 32));
         lblTitle.setForeground(Color.BLACK);
         titleBox.add(lblTitle);
@@ -166,21 +178,12 @@ public class ManagerAttendancePanel extends JPanel {
         JPanel topRightBox = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 6));
         topRightBox.setOpaque(false);
 
-        ManagerDashboardPanel.RoundedButton btnFinalizeAbsences =
-                new ManagerDashboardPanel.RoundedButton(
-                        "Finalize absences", ManagerDashboardPanel.NAVY_DARK, Color.WHITE, 16);
-        btnFinalizeAbsences.setFont(new Font("SansSerif", Font.BOLD, 12));
-        btnFinalizeAbsences.setMargin(new Insets(0, 10, 0, 10));
-        btnFinalizeAbsences.setPreferredSize(new Dimension(145, 36));
-        btnFinalizeAbsences.addActionListener(e -> handleFinalizeAbsences());
-        topRightBox.add(btnFinalizeAbsences);
-
         ManagerDashboardPanel.RoundedButton btnViewAttendance =
                 new ManagerDashboardPanel.RoundedButton(
-                        "View attendance", Color.WHITE, Color.BLACK, 16);
+                        "View Attendance History", Color.WHITE, Color.BLACK, 16);
         btnViewAttendance.setFont(new Font("SansSerif", Font.BOLD, 12));
         btnViewAttendance.setMargin(new Insets(0, 12, 0, 12));
-        btnViewAttendance.setPreferredSize(new Dimension(145, 36));
+        btnViewAttendance.setPreferredSize(new Dimension(190, 36));
         btnViewAttendance.addActionListener(e -> cardLayout.show(cardHost, CARD_FULL_LIST));
         topRightBox.add(btnViewAttendance);
 
@@ -616,72 +619,6 @@ public class ManagerAttendancePanel extends JPanel {
         }
     }
 
-    private void handleFinalizeAbsences() {
-        if (currentUser == null || currentUser.getUserId() <= 0) {
-            JOptionPane.showMessageDialog(this,
-                    "Your Manager session could not be verified. Please log in again.",
-                    "Authorization Error", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-
-        LocalDate suggested = LocalDate.now().minusDays(1);
-        while (suggested.getDayOfWeek() == java.time.DayOfWeek.SATURDAY
-                || suggested.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) {
-            suggested = suggested.minusDays(1);
-        }
-
-        String input = JOptionPane.showInputDialog(this,
-                "Enter a completed workday using YYYY-MM-DD.\n"
-                + "Only use a date when employees were scheduled to work.\n"
-                + "Public holidays are not yet configured in TymPay.",
-                suggested.toString());
-        if (input == null) {
-            return;
-        }
-
-        final LocalDate targetDate;
-        try {
-            targetDate = LocalDate.parse(input.trim());
-        } catch (DateTimeParseException ex) {
-            JOptionPane.showMessageDialog(this,
-                    "Please enter a valid date in YYYY-MM-DD format.",
-                    "Invalid Date", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-
-        int confirm = JOptionPane.showConfirmDialog(this,
-                "Finalize attendance for " + targetDate + "?\n\n"
-                + "Employees with no attendance record will be marked Absent.\n"
-                + "Existing attendance and approved leave records will be preserved.",
-                "Confirm Absence Finalization", JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE);
-        if (confirm != JOptionPane.YES_OPTION) {
-            return;
-        }
-
-        try {
-            int created = attendanceService.finalizeAbsencesForDate(
-                    targetDate, currentUser.getUserId());
-            if (onDataChanged != null) {
-                onDataChanged.run();
-            } else {
-                records = attendanceService.getTodayAll();
-                refreshAll();
-            }
-            JOptionPane.showMessageDialog(this,
-                    created + " employee(s) marked Absent for " + targetDate + ".",
-                    "Attendance Finalized", JOptionPane.INFORMATION_MESSAGE);
-        } catch (IllegalArgumentException | IllegalStateException ex) {
-            JOptionPane.showMessageDialog(this, ex.getMessage(),
-                    "Finalization Blocked", JOptionPane.WARNING_MESSAGE);
-        } catch (SQLException ex) {
-            ex.printStackTrace();
-            JOptionPane.showMessageDialog(this,
-                    "Unable to finalize attendance: " + ex.getMessage(),
-                    "Database Error", JOptionPane.ERROR_MESSAGE);
-        }
-    }
-
     // =====================================================================
     // CARD 2: FULL FILTERABLE ATTENDANCE LIST
     // =====================================================================
@@ -699,22 +636,35 @@ public class ManagerAttendancePanel extends JPanel {
         titleBox.setOpaque(false);
         titleBox.setLayout(new BoxLayout(titleBox, BoxLayout.Y_AXIS));
 
-        JLabel lblTitle = new JLabel("Attendance");
+        JLabel lblTitle = new JLabel("Attendance History");
         lblTitle.setFont(new Font("SansSerif", Font.BOLD, 32));
         lblTitle.setForeground(Color.BLACK);
         titleBox.add(lblTitle);
 
         titleBox.add(Box.createVerticalStrut(4));
 
-        JLabel lblDate = new JLabel(ManagerDashboardPanel.todayText());
+        JLabel lblDate = new JLabel("Review historical attendance records by date range and status.");
         lblDate.setFont(new Font("SansSerif", Font.PLAIN, 15));
         lblDate.setForeground(ManagerDashboardPanel.GRAY_TEXT);
         titleBox.add(lblDate);
 
         topBar.add(titleBox, BorderLayout.WEST);
 
-        JPanel controlsBox = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 10));
+        JPanel controlsBox = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 6));
         controlsBox.setOpaque(false);
+
+        txtHistoryStart = new JTextField(LocalDate.now().minusDays(30).format(HISTORY_DATE), 8);
+        txtHistoryEnd = new JTextField(LocalDate.now().format(HISTORY_DATE), 8);
+        JButton chooseStart = new JButton("From…");
+        chooseStart.addActionListener(e -> chooseHistoryDate(txtHistoryStart));
+        JButton chooseEnd = new JButton("To…");
+        chooseEnd.addActionListener(e -> chooseHistoryDate(txtHistoryEnd));
+        controlsBox.add(new JLabel("From")); controlsBox.add(txtHistoryStart); controlsBox.add(chooseStart);
+        controlsBox.add(new JLabel("To")); controlsBox.add(txtHistoryEnd); controlsBox.add(chooseEnd);
+
+        JButton btnLoadHistory = new JButton("Load");
+        btnLoadHistory.addActionListener(e -> loadAttendanceHistory());
+        controlsBox.add(btnLoadHistory);
 
         JLabel lblFilter = new JLabel("Status:");
         lblFilter.setFont(new Font("SansSerif", Font.PLAIN, 12));
@@ -722,25 +672,20 @@ public class ManagerAttendancePanel extends JPanel {
         controlsBox.add(lblFilter);
 
         cmbFilter = new JComboBox<>(new String[] {
-                FILTER_ALL,
-                SystemConstants.STATUS_PRESENT,
-                SystemConstants.STATUS_LATE,
-                SystemConstants.STATUS_ABSENT,
-                "Not Recorded",
-                ManagerDashboardPanel.STATUS_OVERTIME,
-                SystemConstants.STATUS_ON_LEAVE
+                FILTER_ALL, SystemConstants.STATUS_PRESENT, SystemConstants.STATUS_LATE,
+                SystemConstants.STATUS_ABSENT, SystemConstants.STATUS_ON_LEAVE,
+                "Half Day"
         });
         cmbFilter.setFont(new Font("SansSerif", Font.PLAIN, 12));
-        cmbFilter.setPreferredSize(new Dimension(145, 30));
+        cmbFilter.setPreferredSize(new Dimension(115, 30));
         cmbFilter.addActionListener(e -> fillAttendanceTable((String) cmbFilter.getSelectedItem()));
         controlsBox.add(cmbFilter);
 
-        ManagerDashboardPanel.RoundedButton btnBack =
-                new ManagerDashboardPanel.RoundedButton(
-                        "Back", ManagerDashboardPanel.NAVY_DARK, Color.WHITE, 14);
+        ManagerDashboardPanel.RoundedButton btnBack = new ManagerDashboardPanel.RoundedButton(
+                "Back", ManagerDashboardPanel.NAVY_DARK, Color.WHITE, 14);
         btnBack.setFont(new Font("SansSerif", Font.BOLD, 12));
         btnBack.setMargin(new Insets(0, 12, 0, 12));
-        btnBack.setPreferredSize(new Dimension(90, 32));
+        btnBack.setPreferredSize(new Dimension(75, 32));
         btnBack.addActionListener(e -> cardLayout.show(cardHost, CARD_OVERVIEW));
         controlsBox.add(btnBack);
 
@@ -752,9 +697,9 @@ public class ManagerAttendancePanel extends JPanel {
         tableCard.setLayout(new BorderLayout());
         tableCard.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
-        attendanceModel = ManagerDashboardPanel.newTableModel("Employee", "Time In", "Time Out", "Status");
+        attendanceModel = ManagerDashboardPanel.newTableModel("Date", "Employee", "Time In", "Time Out", "Status");
         JScrollPane scroll = new JScrollPane(
-                ManagerDashboardPanel.createTable(attendanceModel, 3, 300, 150, 150, 170));
+                ManagerDashboardPanel.createTable(attendanceModel, 3, 105, 250, 130, 130, 145));
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getViewport().setBackground(Color.WHITE);
         tableCard.add(scroll, BorderLayout.CENTER);
@@ -769,16 +714,38 @@ public class ManagerAttendancePanel extends JPanel {
         return view;
     }
 
-    private void fillAttendanceTable(String filter) {
-        if (attendanceModel == null) {
-            return;
+    private void chooseHistoryDate(JTextField field) {
+        LocalDate initial = LocalDate.now();
+        try { initial = LocalDate.parse(field.getText().trim(), HISTORY_DATE); }
+        catch (Exception ignored) { }
+        LocalDate selected = DatePickerDialog.chooseDate(this, initial);
+        if (selected != null) field.setText(selected.format(HISTORY_DATE));
+    }
+
+    private void loadAttendanceHistory() {
+        try {
+            LocalDate start = LocalDate.parse(txtHistoryStart.getText().trim(), HISTORY_DATE);
+            LocalDate end = LocalDate.parse(txtHistoryEnd.getText().trim(), HISTORY_DATE);
+            historyRecords = attendanceService.getAttendanceHistory(start, end, "All");
+            historyLoaded = true;
+            fillAttendanceTable((String) cmbFilter.getSelectedItem());
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this,
+                    "Unable to load attendance history. Check the date range and database connection.\n" + ex.getMessage(),
+                    "Attendance History", JOptionPane.WARNING_MESSAGE);
         }
+    }
+
+    private void fillAttendanceTable(String filter) {
+        if (attendanceModel == null) return;
         attendanceModel.setRowCount(0);
+        List<Attendance> source = historyLoaded ? historyRecords : records;
         int shown = 0;
-        for (Attendance a : records) {
+        for (Attendance a : source) {
             String status = ManagerDashboardPanel.statusOf(a);
             if (filter == null || FILTER_ALL.equals(filter) || filter.equals(status)) {
                 attendanceModel.addRow(new Object[] {
+                        a.getAttendanceDate() == null ? "" : a.getAttendanceDate().toLocalDate().format(HISTORY_DATE),
                         a.getEmployeeName(),
                         ManagerDashboardPanel.formatTime(a.getTimeIn()),
                         ManagerDashboardPanel.formatTime(a.getTimeOut()),
@@ -787,7 +754,7 @@ public class ManagerAttendancePanel extends JPanel {
                 shown++;
             }
         }
-        lblAttendanceCount.setText("Showing " + shown + " of " + records.size() + " records");
+        lblAttendanceCount.setText("Showing " + shown + " of " + source.size() + " records");
     }
 
     // =====================================================================

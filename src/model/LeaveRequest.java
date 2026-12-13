@@ -21,6 +21,7 @@ public class LeaveRequest {
     private LocalDate startDate;
     private LocalDate endDate;
     private BigDecimal totalDays;
+    private String qualifyingEventReference;
     private String reason;
     private String requestStatus = STATUS_PENDING;
     private String reviewedBy; // string representation retained for compatibility
@@ -56,6 +57,9 @@ public class LeaveRequest {
 
     public BigDecimal getTotalDays() { return totalDays; }
     public void setTotalDays(BigDecimal totalDays) { this.totalDays = totalDays; }
+
+    public String getQualifyingEventReference() { return qualifyingEventReference; }
+    public void setQualifyingEventReference(String qualifyingEventReference) { this.qualifyingEventReference = qualifyingEventReference; }
 
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }

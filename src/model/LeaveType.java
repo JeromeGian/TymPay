@@ -9,6 +9,9 @@ public class LeaveType {
     private double totalDays;
     private String leavePeriod;
     private String eligibleSex = "Any";
+    private String dayCountRule = "WORKING_DAYS";
+    private String eligibilityNote;
+    private boolean requiresManagerVerification;
     private String description;
 
     public LeaveType() {
@@ -61,6 +64,13 @@ public class LeaveType {
     public void setEligibleSex(String eligibleSex) {
         this.eligibleSex = eligibleSex;
     }
+
+    public String getDayCountRule() { return dayCountRule; }
+    public void setDayCountRule(String dayCountRule) { this.dayCountRule = dayCountRule; }
+    public String getEligibilityNote() { return eligibilityNote; }
+    public void setEligibilityNote(String eligibilityNote) { this.eligibilityNote = eligibilityNote; }
+    public boolean isRequiresManagerVerification() { return requiresManagerVerification; }
+    public void setRequiresManagerVerification(boolean requiresManagerVerification) { this.requiresManagerVerification = requiresManagerVerification; }
 
     public String getDescription() {
         return description;

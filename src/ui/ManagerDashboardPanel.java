@@ -302,7 +302,7 @@ public class ManagerDashboardPanel extends JPanel {
         dashboardOverviewView.setOpaque(false);
         rebuildDashboardOverview();
 
-        employeesPanel = new ManagerEmployeesPanel(this::refreshAllData);
+        employeesPanel = new ManagerEmployeesPanel(currentUser, this::refreshAllData);
         attendancePanel = new ManagerAttendancePanel(todayRecords, currentUser, this::refreshAllData);
         reportsPanel = new ManagerReportsPanel(stats, weeklyCounts);
         passwordResetPanel = new ManagerPasswordResetPanel(currentUser, this::refreshAllData);

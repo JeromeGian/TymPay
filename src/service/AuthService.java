@@ -40,11 +40,14 @@ public class AuthService {
             storedHash = user.getPasswordHash();
         }
 
-        if (storedHash == null || !storedHash.equals(PasswordUtil.hash(password))) {
+        if (!PasswordUtil.verify(password, storedHash)) {
             userDAO.updateLoginAttempts(user.getUserId(), user.getLoginAttempts() + 1);
             throw new Exception("Invalid username or password.");
         }
 
+        if (PasswordUtil.isLegacyHash(storedHash)) {
+            userDAO.updateCredentialHash(user.getUserId(), user.getUserRole(), PasswordUtil.hash(password));
+        }
         userDAO.updateLastLogin(user.getUserId());
         return user;
     }

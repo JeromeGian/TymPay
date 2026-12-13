@@ -2,6 +2,7 @@ package dao;
 
 import db.DBConnection;
 import model.Employee;
+import model.AttendancePayrollSummary;
 import model.Payroll;
 import model.PayrollDeduction;
 import model.SystemConstants;
@@ -30,47 +31,12 @@ import java.util.Set;
 
 public class PayrollDAO {
 
-    /** Aggregated, finalized attendance inputs used by payroll calculation. */
-    public static final class AttendancePayrollSummary {
-        private final BigDecimal overtimeHours;
-        private final BigDecimal weightedOvertimeHours;
-        private final BigDecimal premiumWeightedHours;
-        private final int absentDays;
-        private final int halfDays;
-        private final int lateMinutes;
-        private final int undertimeMinutes;
-
-        public AttendancePayrollSummary(BigDecimal overtimeHours, BigDecimal weightedOvertimeHours,
-                BigDecimal premiumWeightedHours, int absentDays, int halfDays,
-                int lateMinutes, int undertimeMinutes) {
-            this.overtimeHours = safeHours(overtimeHours);
-            this.weightedOvertimeHours = safeHours(weightedOvertimeHours);
-            this.premiumWeightedHours = safeHours(premiumWeightedHours);
-            this.absentDays = Math.max(0, absentDays);
-            this.halfDays = Math.max(0, halfDays);
-            this.lateMinutes = Math.max(0, lateMinutes);
-            this.undertimeMinutes = Math.max(0, undertimeMinutes);
-        }
-
-        public BigDecimal getOvertimeHours() { return overtimeHours; }
-        public BigDecimal getWeightedOvertimeHours() { return weightedOvertimeHours; }
-        public BigDecimal getPremiumWeightedHours() { return premiumWeightedHours; }
-        public int getAbsentDays() { return absentDays; }
-        public int getHalfDays() { return halfDays; }
-        public int getLateMinutes() { return lateMinutes; }
-        public int getUndertimeMinutes() { return undertimeMinutes; }
-
-        private static BigDecimal safeHours(BigDecimal value) {
-            return value == null ? BigDecimal.ZERO : value.max(BigDecimal.ZERO);
-        }
-    }
-
     /** Loads the active employee fields required to determine pay eligibility. */
     public Employee getEmployeeForPayroll(int employeeId) throws SQLException {
         String sql = "SELECT employee_id, employee_code, first_name, middle_name, last_name, "
                 + "date_hired, contract_start_date, contract_end_date, position, department, "
                 + "employment_status, employee_status, basic_salary "
-                + "FROM employees WHERE employee_id = ? AND employee_status = 'Active'";
+                + "FROM employees WHERE employee_id = ?";
 
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -121,7 +87,8 @@ public class PayrollDAO {
                 + "COALESCE(a.total_working_hours, 0) AS total_working_hours, "
                 + "COALESCE(a.overtime_hours, 0) AS overtime_hours, h.holiday_type "
                 + "FROM attendance a LEFT JOIN holidays h ON h.holiday_date = a.attendance_date "
-                + "WHERE a.employee_id = ? AND a.attendance_date BETWEEN ? AND ? "
+                + "WHERE a.employee_id = ? AND a.attendance_date <= ? "
+                + "AND (a.attendance_date BETWEEN ? AND ? OR (a.attendance_date < ? AND a.payroll_included = FALSE)) "
                 + "ORDER BY a.attendance_date";
 
         BigDecimal overtimeHours = BigDecimal.ZERO;
@@ -135,8 +102,10 @@ public class PayrollDAO {
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, employeeId);
-            ps.setDate(2, Date.valueOf(start));
-            ps.setDate(3, Date.valueOf(end));
+            ps.setDate(2, Date.valueOf(end));
+            ps.setDate(3, Date.valueOf(start));
+            ps.setDate(4, Date.valueOf(end));
+            ps.setDate(5, Date.valueOf(start));
 
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -242,6 +211,9 @@ public class PayrollDAO {
         if (!periodEnd.isBefore(LocalDate.now())) {
             throw new IllegalStateException("A payroll period can only be released after its end date has passed.");
         }
+        if (!isFinalizationWindow(periodStart, LocalDate.now())) {
+            throw new IllegalStateException(finalizationWindowLabel(periodStart));
+        }
         Set<Integer> employeeIds = new HashSet<>();
         for (Payroll payroll : payrolls) {
             if (payroll == null || payroll.getEmployeeId() <= 0
@@ -271,7 +243,9 @@ public class PayrollDAO {
                     }
                 }
 
+                ensureNoEarlierUnreleasedPayroll(conn, periodEnd);
                 for (Payroll payroll : payrolls) {
+                    ensureNoPendingRequests(conn, payroll.getEmployeeId(), periodStart, periodEnd);
                     int payrollId = payroll.getPayrollId();
                     if (payrollId <= 0) {
                         payrollId = insertPayrollWithinTransaction(conn, payroll);
@@ -315,6 +289,7 @@ public class PayrollDAO {
                     }
 
                     ensurePayslipWithinTransaction(conn, payrollId);
+                    markAttendanceIncludedWithinTransaction(conn, payroll.getEmployeeId(), periodEnd);
                     payroll.setPayrollStatus(Payroll.STATUS_RELEASED);
                     payroll.setProcessedBy(payrollClerkUserId);
                     payroll.setDateProcessed(java.time.LocalDateTime.now());
@@ -328,6 +303,66 @@ public class PayrollDAO {
             } finally {
                 conn.setAutoCommit(previousAutoCommit);
             }
+        }
+    }
+
+    public boolean isFinalizationWindow(LocalDate periodStart, LocalDate today) {
+        if (periodStart == null || today == null) return false;
+        if (periodStart.getDayOfMonth() == 1) {
+            return today.getYear() == periodStart.getYear()
+                    && today.getMonthValue() == periodStart.getMonthValue()
+                    && today.getDayOfMonth() >= 25
+                    && today.getDayOfMonth() <= today.lengthOfMonth();
+        }
+        LocalDate allowedMonth = periodStart.plusMonths(1);
+        return today.getYear() == allowedMonth.getYear()
+                && today.getMonthValue() == allowedMonth.getMonthValue()
+                && today.getDayOfMonth() >= 10 && today.getDayOfMonth() <= 15;
+    }
+
+    public String finalizationWindowLabel(LocalDate periodStart) {
+        if (periodStart == null) return "A valid payroll period is required.";
+        if (periodStart.getDayOfMonth() == 1) {
+            return "Payroll for the 1st–15th can be finalized from the 25th through the last day of that month.";
+        }
+        LocalDate next = periodStart.plusMonths(1);
+        return "Payroll for the 16th–end of month can be finalized from the 10th–15th of the following month ("
+                + next.getMonth() + " " + next.getYear() + ").";
+    }
+
+    private void ensureNoEarlierUnreleasedPayroll(Connection conn, LocalDate selectedPeriodEnd) throws SQLException {
+        String sql = "SELECT COUNT(*) FROM payroll WHERE pay_period_end < ? AND payroll_status IN ('Draft','Processed')";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setDate(1, Date.valueOf(selectedPeriodEnd));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getInt(1) > 0) {
+                    throw new IllegalStateException("An earlier payroll period still has unreleased Draft/Processed records. Finalize or resolve that period first to avoid double-counting attendance carryovers.");
+                }
+            }
+        }
+    }
+
+    private void ensureNoPendingRequests(Connection conn, int employeeId, LocalDate start, LocalDate end) throws SQLException {
+        String leaveSql = "SELECT COUNT(*) FROM leave_requests WHERE employee_id=? AND request_status='Pending' AND start_date<=? AND end_date>=?";
+        try (PreparedStatement ps = conn.prepareStatement(leaveSql)) {
+            ps.setInt(1, employeeId); ps.setDate(2, Date.valueOf(end)); ps.setDate(3, Date.valueOf(start));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getInt(1) > 0) throw new IllegalStateException("Employee " + employeeId + " has a pending leave request overlapping this payroll period. Resolve it before finalization.");
+            }
+        }
+        String adjustmentSql = "SELECT COUNT(*) FROM employee_requests WHERE employee_id=? AND request_status='Pending' AND request_date BETWEEN ? AND ?";
+        try (PreparedStatement ps = conn.prepareStatement(adjustmentSql)) {
+            ps.setInt(1, employeeId); ps.setDate(2, Date.valueOf(start)); ps.setDate(3, Date.valueOf(end));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getInt(1) > 0) throw new IllegalStateException("Employee " + employeeId + " has a pending overtime or time-correction request in this payroll period. Resolve it before finalization.");
+            }
+        }
+    }
+
+    private void markAttendanceIncludedWithinTransaction(Connection conn, int employeeId, LocalDate periodEnd) throws SQLException {
+        String sql = "UPDATE attendance SET payroll_included=TRUE WHERE employee_id=? AND attendance_date<=? AND payroll_included=FALSE";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, employeeId); ps.setDate(2, Date.valueOf(periodEnd)); ps.executeUpdate();
         }
     }
 

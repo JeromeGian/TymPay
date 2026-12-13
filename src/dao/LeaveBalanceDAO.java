@@ -21,32 +21,15 @@ public class LeaveBalanceDAO {
      *
      * @return number of Annual balance rows inserted
      */
-    public int initializeAnnualBalances(Connection conn, int employeeId, int year)
-            throws SQLException {
+    public int initializeAnnualBalances(Connection conn, int employeeId, int year) throws SQLException {
         validateConnectionAndIds(conn, employeeId, year);
-
-        int configuredAnnualTypes = countConfiguredAnnualTypes(conn);
-        if (configuredAnnualTypes == 0) {
-            throw new SQLException("No Annual leave types are configured. Employee creation was cancelled.");
-        }
-
-        String insertSql = "INSERT INTO leave_balances "
-                + "(employee_id, leave_type_id, leave_year, total_leave_credits, used_leave_credits) "
-                + "SELECT ?, leave_type_id, ?, total_days, 0 "
-                + "FROM leave_types WHERE leave_period = 'Annual'";
-
-        int inserted;
-        try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
-            ps.setInt(1, employeeId);
-            ps.setInt(2, year);
-            inserted = ps.executeUpdate();
-        }
-
-        if (inserted != configuredAnnualTypes) {
-            throw new SQLException("Not all Annual leave balances were initialized. Expected "
-                    + configuredAnnualTypes + " but created " + inserted + ".");
-        }
-        return inserted;
+        String sql = "INSERT INTO leave_balances (employee_id, leave_type_id, leave_year, total_leave_credits, used_leave_credits) "
+                + "SELECT e.employee_id, lt.leave_type_id, ?, lt.total_days, 0 FROM employees e CROSS JOIN leave_types lt "
+                + "WHERE e.employee_id=? AND lt.leave_period='Annual' "
+                + "AND (lt.leave_code <> 'SIL' OR e.date_hired <= DATE_SUB(CURDATE(), INTERVAL 1 YEAR)) "
+                + "AND (lt.leave_code <> 'SPL' OR EXISTS (SELECT 1 FROM employee_leave_eligibility el "
+                + "WHERE el.employee_id=e.employee_id AND el.leave_type_id=lt.leave_type_id AND el.eligibility_status='Verified'))";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) { ps.setInt(1, year); ps.setInt(2, employeeId); return ps.executeUpdate(); }
     }
 
     /**
@@ -87,15 +70,12 @@ public class LeaveBalanceDAO {
             }
         }
 
-        int configuredAnnualTypes = countConfiguredAnnualTypes(conn);
-        if (configuredAnnualTypes == 0) {
-            throw new SQLException("No Annual leave types are configured.");
-        }
-
         if (!isEligibleForAnnualBalanceYear(employeeId, year, dateHired,
                 employmentStatus, employeeStatus, contractStart, contractEnd)) {
             return countExistingAnnualBalances(conn, employeeId, year);
         }
+        int eligibleAnnualTypes = countEligibleAnnualTypes(conn, employeeId, dateHired);
+        if (eligibleAnnualTypes == 0) throw new SQLException("No Annual leave types are currently eligible.");
 
         // Do not fabricate historical credits. Existing historical balances can still be used.
         if (year < LocalDate.now().getYear()) {
@@ -104,18 +84,21 @@ public class LeaveBalanceDAO {
 
         String insertSql = "INSERT IGNORE INTO leave_balances "
                 + "(employee_id, leave_type_id, leave_year, total_leave_credits, used_leave_credits) "
-                + "SELECT ?, lt.leave_type_id, ?, lt.total_days, 0 "
-                + "FROM leave_types lt WHERE lt.leave_period = 'Annual'";
+                + "SELECT e.employee_id, lt.leave_type_id, ?, lt.total_days, 0 FROM employees e CROSS JOIN leave_types lt "
+                + "WHERE e.employee_id=? AND lt.leave_period='Annual' "
+                + "AND (lt.leave_code <> 'SIL' OR e.date_hired <= DATE_SUB(CURDATE(), INTERVAL 1 YEAR)) "
+                + "AND (lt.leave_code <> 'SPL' OR EXISTS (SELECT 1 FROM employee_leave_eligibility el "
+                + "WHERE el.employee_id=e.employee_id AND el.leave_type_id=lt.leave_type_id AND el.eligibility_status='Verified'))";
         try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
-            ps.setInt(1, employeeId);
-            ps.setInt(2, year);
+            ps.setInt(1, year);
+            ps.setInt(2, employeeId);
             ps.executeUpdate();
         }
 
         int availableRows = countExistingAnnualBalances(conn, employeeId, year);
-        if (availableRows != configuredAnnualTypes) {
+        if (availableRows != eligibleAnnualTypes) {
             throw new SQLException("Annual leave balance setup is incomplete for employee "
-                    + employeeId + " in " + year + ". Expected " + configuredAnnualTypes
+                    + employeeId + " in " + year + ". Expected " + eligibleAnnualTypes
                     + " Annual balances but found " + availableRows + ".");
         }
         return availableRows;
@@ -130,22 +113,17 @@ public class LeaveBalanceDAO {
         // Annual rows come from leave_balances. Per Event rows are virtual display
         // entitlements: they show the configured maximum per qualifying event and
         // are deliberately not presented as accrued/remaining annual credits.
-        String sql = "SELECT COALESCE(lb.leave_balance_id, 0) AS leave_balance_id, "
-                   + "e.employee_id, lt.leave_type_id, lt.leave_name, lt.leave_period, "
-                   + "CASE WHEN lt.leave_period = 'Per Event' THEN lt.total_days "
-                   + "ELSE lb.total_leave_credits END AS total_leave_credits, "
-                   + "CASE WHEN lt.leave_period = 'Per Event' THEN 0.00 "
-                   + "ELSE lb.used_leave_credits END AS used_leave_credits, "
-                   + "CASE WHEN lt.leave_period = 'Per Event' THEN lt.total_days "
-                   + "ELSE lb.remaining_leave_credits END AS remaining_leave_credits, "
-                   + "COALESCE(lb.leave_year, ?) AS leave_year "
-                   + "FROM employees e CROSS JOIN leave_types lt "
-                   + "LEFT JOIN leave_balances lb ON lb.employee_id = e.employee_id "
-                   + "AND lb.leave_type_id = lt.leave_type_id AND lb.leave_year = ? "
-                   + "WHERE e.employee_id = ? AND ( "
-                   + "(lt.leave_period = 'Annual' AND lb.leave_balance_id IS NOT NULL) "
-                   + "OR (lt.leave_period = 'Per Event' AND "
-                   + "(lt.eligible_sex = 'Any' OR lt.eligible_sex = e.sex)) ) "
+        String sql = "SELECT COALESCE(lb.leave_balance_id, 0) AS leave_balance_id, e.employee_id, lt.leave_type_id, "
+                   + "lt.leave_name, lt.leave_period, COALESCE(lb.total_leave_credits, 0) AS total_leave_credits, "
+                   + "COALESCE(lb.used_leave_credits, 0) AS used_leave_credits, "
+                   + "CASE WHEN lt.leave_period='Per Event' THEN lt.total_days ELSE COALESCE(lb.remaining_leave_credits,0) END AS remaining_leave_credits, "
+                   + "COALESCE(lb.leave_year, ?) AS leave_year, (lb.leave_balance_id IS NOT NULL) AS balance_available, "
+                   + "lt.eligibility_note FROM employees e CROSS JOIN leave_types lt "
+                   + "LEFT JOIN leave_balances lb ON lb.employee_id=e.employee_id AND lb.leave_type_id=lt.leave_type_id AND lb.leave_year=? "
+                   + "AND (lt.leave_code <> 'SIL' OR e.date_hired <= DATE_SUB(CURDATE(), INTERVAL 1 YEAR)) "
+                   + "AND (lt.leave_code <> 'SPL' OR EXISTS (SELECT 1 FROM employee_leave_eligibility el "
+                   + "WHERE el.employee_id=e.employee_id AND el.leave_type_id=lt.leave_type_id AND el.eligibility_status='Verified')) "
+                   + "WHERE e.employee_id=? AND ((lt.leave_period='Annual') OR (lt.leave_period='Per Event' AND (lt.eligible_sex='Any' OR lt.eligible_sex=e.sex))) "
                    + "ORDER BY lt.leave_type_id";
 
         try (Connection conn = DBConnection.getConnection()) {
@@ -170,6 +148,8 @@ public class LeaveBalanceDAO {
                             lb.setUsedLeaveCredits(rs.getDouble("used_leave_credits"));
                             lb.setRemainingLeaveCredits(rs.getDouble("remaining_leave_credits"));
                             lb.setLeaveYear(rs.getInt("leave_year"));
+                            lb.setBalanceAvailable(rs.getBoolean("balance_available") || "Per Event".equalsIgnoreCase(lb.getLeavePeriod()));
+                            lb.setAvailabilityNote(rs.getString("eligibility_note"));
                             list.add(lb);
                         }
                     }
@@ -207,6 +187,14 @@ public class LeaveBalanceDAO {
         return "Regular".equalsIgnoreCase(employmentStatus);
     }
 
+    private int countEligibleAnnualTypes(Connection conn, int employeeId, LocalDate dateHired) throws SQLException {
+        String sql = "SELECT COUNT(*) FROM leave_types lt JOIN employees e ON e.employee_id=? "
+                + "WHERE lt.leave_period='Annual' AND (lt.leave_code <> 'SIL' OR e.date_hired <= DATE_SUB(CURDATE(), INTERVAL 1 YEAR)) "
+                + "AND (lt.leave_code <> 'SPL' OR EXISTS (SELECT 1 FROM employee_leave_eligibility el "
+                + "WHERE el.employee_id=e.employee_id AND el.leave_type_id=lt.leave_type_id AND el.eligibility_status='Verified'))";
+        try (PreparedStatement ps=conn.prepareStatement(sql)) { ps.setInt(1, employeeId); try(ResultSet rs=ps.executeQuery()){ return rs.next()?rs.getInt(1):0; } }
+    }
+
     private int countConfiguredAnnualTypes(Connection conn) throws SQLException {
         String sql = "SELECT COUNT(*) FROM leave_types WHERE leave_period = 'Annual'";
         try (PreparedStatement ps = conn.prepareStatement(sql);
@@ -222,7 +210,11 @@ public class LeaveBalanceDAO {
             throws SQLException {
         String sql = "SELECT COUNT(*) FROM leave_balances lb "
                 + "JOIN leave_types lt ON lt.leave_type_id = lb.leave_type_id "
-                + "WHERE lb.employee_id = ? AND lb.leave_year = ? AND lt.leave_period = 'Annual'";
+                + "JOIN employees e ON e.employee_id = lb.employee_id "
+                + "WHERE lb.employee_id = ? AND lb.leave_year = ? AND lt.leave_period = 'Annual' "
+                + "AND (lt.leave_code <> 'SIL' OR e.date_hired <= DATE_SUB(CURDATE(), INTERVAL 1 YEAR)) "
+                + "AND (lt.leave_code <> 'SPL' OR EXISTS (SELECT 1 FROM employee_leave_eligibility el "
+                + "WHERE el.employee_id=e.employee_id AND el.leave_type_id=lt.leave_type_id AND el.eligibility_status='Verified'))";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, employeeId);
             ps.setInt(2, year);

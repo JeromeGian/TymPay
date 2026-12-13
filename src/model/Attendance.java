@@ -12,6 +12,7 @@ public class Attendance {
     private double totalWorkingHours;
     private double totalHours;
     private double overtimeHours;
+    private double approvedOvertimeHours;
     private int lateMinutes;
     private String attendanceStatus;
     private String employeeName; // from the employees table (for manager screens)
@@ -41,6 +42,8 @@ public class Attendance {
 
     public double getOvertimeHours() { return overtimeHours; }
     public void setOvertimeHours(double overtimeHours) { this.overtimeHours = overtimeHours; }
+    public double getApprovedOvertimeHours() { return approvedOvertimeHours; }
+    public void setApprovedOvertimeHours(double approvedOvertimeHours) { this.approvedOvertimeHours = approvedOvertimeHours; }
 
     public int getLateMinutes() { return lateMinutes; }
     public void setLateMinutes(int lateMinutes) { this.lateMinutes = lateMinutes; }

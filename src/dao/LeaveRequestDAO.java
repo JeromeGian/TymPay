@@ -38,11 +38,11 @@ public class LeaveRequestDAO {
     public boolean submitRequest(LeaveRequest request) throws SQLException {
         validateBasicRequest(request);
 
-        String leaveTypeSql = "SELECT leave_period, total_days, eligible_sex FROM leave_types "
+        String leaveTypeSql = "SELECT leave_period, total_days, eligible_sex, day_count_rule, requires_manager_verification FROM leave_types "
                 + "WHERE leave_type_id = ?";
         String insertSql = "INSERT INTO leave_requests "
-                + "(employee_id, leave_type_id, start_date, end_date, total_days, reason, request_status) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?)";
+                + "(employee_id, leave_type_id, start_date, end_date, total_days, qualifying_event_reference, reason, request_status) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection conn = DBConnection.getConnection()) {
             boolean originalAutoCommit = conn.getAutoCommit();
@@ -53,6 +53,8 @@ public class LeaveRequestDAO {
 
                 String leavePeriod;
                 String eligibleSex;
+                String dayCountRule;
+                boolean requiresVerification;
                 BigDecimal entitlement;
                 try (PreparedStatement ps = conn.prepareStatement(leaveTypeSql)) {
                     ps.setInt(1, request.getLeaveTypeId());
@@ -62,13 +64,19 @@ public class LeaveRequestDAO {
                         }
                         leavePeriod = rs.getString("leave_period");
                         eligibleSex = rs.getString("eligible_sex");
+                        dayCountRule = rs.getString("day_count_rule");
+                        requiresVerification = rs.getBoolean("requires_manager_verification");
                         entitlement = rs.getBigDecimal("total_days");
                     }
                 }
 
                 validateSexEligibility(employment.sex, eligibleSex, false);
+                if ("Per Event".equalsIgnoreCase(leavePeriod) && requiresVerification
+                        && (request.getQualifyingEventReference() == null || request.getQualifyingEventReference().isBlank())) {
+                    throw new IllegalArgumentException("Enter a qualifying event reference for this leave request.");
+                }
                 validateLeaveDayCount(conn, request.getStartDate(), request.getEndDate(),
-                        request.getTotalDays(), leavePeriod, entitlement, false);
+                        request.getTotalDays(), leavePeriod, entitlement, dayCountRule, false);
                 ensureNoOverlappingRequest(conn, request.getEmployeeId(), 0,
                         request.getStartDate(), request.getEndDate(), false);
                 ensureNoConflictingAttendanceAdjustment(conn, request.getEmployeeId(),
@@ -80,8 +88,9 @@ public class LeaveRequestDAO {
                     ps.setDate(3, Date.valueOf(request.getStartDate()));
                     ps.setDate(4, Date.valueOf(request.getEndDate()));
                     ps.setBigDecimal(5, request.getTotalDays());
-                    ps.setString(6, request.getReason().trim());
-                    ps.setString(7, LeaveRequest.STATUS_PENDING);
+                    ps.setString(6, request.getQualifyingEventReference() == null ? null : request.getQualifyingEventReference().trim());
+                    ps.setString(7, request.getReason().trim());
+                    ps.setString(8, LeaveRequest.STATUS_PENDING);
 
                     if (ps.executeUpdate() != 1) {
                         conn.rollback();
@@ -185,8 +194,8 @@ public class LeaveRequestDAO {
         // lock order and reducing deadlock risk for concurrent leave submissions/reviews.
         String findEmployeeSql = "SELECT employee_id FROM leave_requests WHERE leave_request_id = ?";
         String selectSql = "SELECT lr.employee_id, lr.leave_type_id, lr.start_date, lr.end_date, "
-                + "lr.total_days, lr.request_status, lt.leave_period, lt.total_days AS leave_entitlement, "
-                + "lt.eligible_sex "
+                + "lr.total_days, lr.qualifying_event_reference, lr.request_status, lt.leave_period, lt.total_days AS leave_entitlement, "
+                + "lt.eligible_sex, lt.day_count_rule, lt.requires_manager_verification "
                 + "FROM leave_requests lr JOIN leave_types lt ON lt.leave_type_id = lr.leave_type_id "
                 + "WHERE lr.leave_request_id = ? FOR UPDATE";
 
@@ -227,6 +236,9 @@ public class LeaveRequestDAO {
                 BigDecimal totalDays;
                 String leavePeriod;
                 String eligibleSex;
+                String dayCountRule;
+                String eventReference;
+                boolean requiresVerification;
                 BigDecimal entitlement;
 
                 try (PreparedStatement ps = conn.prepareStatement(selectSql)) {
@@ -254,6 +266,9 @@ public class LeaveRequestDAO {
                         totalDays = rs.getBigDecimal("total_days");
                         leavePeriod = rs.getString("leave_period");
                         eligibleSex = rs.getString("eligible_sex");
+                        dayCountRule = rs.getString("day_count_rule");
+                        eventReference = rs.getString("qualifying_event_reference");
+                        requiresVerification = rs.getBoolean("requires_manager_verification");
                         entitlement = rs.getBigDecimal("leave_entitlement");
                     }
                 }
@@ -264,22 +279,28 @@ public class LeaveRequestDAO {
 
                 validateEmploymentWindow(employment, startDate, endDate, false);
                 validateSexEligibility(employment.sex, eligibleSex, true);
-                validateLeaveDayCount(conn, startDate, endDate, totalDays, leavePeriod, entitlement, true);
+                validateLeaveDayCount(conn, startDate, endDate, totalDays, leavePeriod, entitlement, dayCountRule, true);
+                if ("Per Event".equalsIgnoreCase(leavePeriod) && requiresVerification) {
+                    if (eventReference == null || eventReference.isBlank()) throw new IllegalStateException("The qualifying event reference is missing.");
+                    ensureEventEntitlement(conn, employeeId, leaveTypeId, eventReference, startDate, endDate,
+                            totalDays, entitlement, leaveRequestId, reviewerUserId);
+                }
                 ensureNoOverlappingRequest(conn, employeeId, leaveRequestId, startDate, endDate, true);
                 ensureNoConflictingAttendanceAdjustment(conn, employeeId, startDate, endDate, true);
 
                 if ("Annual".equalsIgnoreCase(leavePeriod)) {
-                    leaveBalanceDAO.ensureAnnualBalances(conn, employeeId, startDate.getYear());
-                    try (PreparedStatement ps = conn.prepareStatement(balanceSql)) {
-                        ps.setBigDecimal(1, totalDays);
-                        ps.setInt(2, employeeId);
-                        ps.setInt(3, leaveTypeId);
-                        ps.setInt(4, startDate.getYear());
-                        ps.setBigDecimal(5, totalDays);
-                        if (ps.executeUpdate() != 1) {
-                            throw new IllegalStateException(
-                                    "Insufficient Annual leave credits or no balance exists for "
-                                    + startDate.getYear() + ". Refresh the leave balance and verify the employee's entitlement.");
+                    for (int year = startDate.getYear(); year <= endDate.getYear(); year++) {
+                        LocalDate yearStart = startDate.isAfter(LocalDate.of(year, 1, 1)) ? startDate : LocalDate.of(year, 1, 1);
+                        LocalDate yearEnd = endDate.isBefore(LocalDate.of(year, 12, 31)) ? endDate : LocalDate.of(year, 12, 31);
+                        long yearDays = countLeaveDays(conn, yearStart, yearEnd, leavePeriod, dayCountRule);
+                        if (yearDays <= 0) continue;
+                        leaveBalanceDAO.ensureAnnualBalances(conn, employeeId, year);
+                        try (PreparedStatement ps = conn.prepareStatement(balanceSql)) {
+                            BigDecimal yearAmount = BigDecimal.valueOf(yearDays);
+                            ps.setBigDecimal(1, yearAmount); ps.setInt(2, employeeId); ps.setInt(3, leaveTypeId);
+                            ps.setInt(4, year); ps.setBigDecimal(5, yearAmount);
+                            if (ps.executeUpdate() != 1) throw new IllegalStateException(
+                                    "Insufficient Annual leave credits or no balance exists for " + year + ".");
                         }
                     }
                 } else if ("Per Event".equalsIgnoreCase(leavePeriod)) {
@@ -353,9 +374,6 @@ public class LeaveRequestDAO {
         if (request.getEndDate().isBefore(request.getStartDate())) {
             throw new IllegalArgumentException("Leave end date cannot be earlier than start date.");
         }
-        if (request.getStartDate().getYear() != request.getEndDate().getYear()) {
-            throw new IllegalArgumentException("Cross-year leave requests are not supported yet. Submit separate requests for each calendar year.");
-        }
         if (request.getTotalDays() == null || request.getTotalDays().signum() <= 0) {
             throw new IllegalArgumentException("Total leave days must be greater than zero.");
         }
@@ -366,38 +384,60 @@ public class LeaveRequestDAO {
 
     private void validateLeaveDayCount(Connection conn, LocalDate startDate, LocalDate endDate,
                                        BigDecimal requestedDays, String leavePeriod,
-                                       BigDecimal entitlement, boolean approval) throws SQLException {
-        if (startDate == null || endDate == null || endDate.isBefore(startDate)
-                || startDate.getYear() != endDate.getYear()) {
-            throw validationException(approval, "The leave dates are invalid or cross calendar years.");
-        }
-        if (requestedDays == null || requestedDays.signum() <= 0 || entitlement == null
-                || entitlement.signum() < 0) {
+                                       BigDecimal entitlement, String dayCountRule, boolean approval) throws SQLException {
+        if (startDate == null || endDate == null || endDate.isBefore(startDate))
+            throw validationException(approval, "The leave dates are invalid.");
+        if (requestedDays == null || requestedDays.signum() <= 0 || entitlement == null || entitlement.signum() < 0)
             throw validationException(approval, "The leave day total or configured entitlement is invalid.");
-        }
-
-        long calculatedDays = countLeaveDays(conn, startDate, endDate, leavePeriod);
-        if (calculatedDays <= 0 || requestedDays.compareTo(BigDecimal.valueOf(calculatedDays)) != 0) {
-            throw validationException(approval, "The submitted leave-day total does not match the selected dates. "
-                    + "Re-submit the request using the current date-counting rules.");
-        }
+        if ("CALENDAR_MONTHS".equalsIgnoreCase(dayCountRule)
+                && endDate.isAfter(startDate.plusMonths(2).minusDays(1)))
+            throw validationException(approval, "The requested period exceeds two calendar months.");
+        long calculatedDays = countLeaveDays(conn, startDate, endDate, leavePeriod, dayCountRule);
+        if (calculatedDays <= 0 || requestedDays.compareTo(BigDecimal.valueOf(calculatedDays)) != 0)
+            throw validationException(approval, "The submitted leave-day total does not match the selected dates.");
         if ("Per Event".equalsIgnoreCase(leavePeriod)
-                && requestedDays.compareTo(entitlement) > 0) {
-            throw validationException(approval, "The requested duration exceeds the configured maximum of "
-                    + entitlement.stripTrailingZeros().toPlainString() + " days for this leave event.");
-        }
-        if (!"Annual".equalsIgnoreCase(leavePeriod)
-                && !"Per Event".equalsIgnoreCase(leavePeriod)) {
+                && entitlement.signum() > 0
+                && !"CALENDAR_MONTHS".equalsIgnoreCase(dayCountRule)
+                && requestedDays.compareTo(entitlement) > 0)
+            throw validationException(approval, "The requested duration exceeds the configured event entitlement.");
+        if (!"Annual".equalsIgnoreCase(leavePeriod) && !"Per Event".equalsIgnoreCase(leavePeriod))
             throw validationException(approval, "The selected leave category has an unsupported leave period.");
-        }
     }
 
     private long countLeaveDays(Connection conn, LocalDate startDate, LocalDate endDate,
-                                String leavePeriod) throws SQLException {
-        if ("Per Event".equalsIgnoreCase(leavePeriod)) {
+                                String leavePeriod, String dayCountRule) throws SQLException {
+        if ("CALENDAR_DAYS".equalsIgnoreCase(dayCountRule) || "CALENDAR_MONTHS".equalsIgnoreCase(dayCountRule))
             return java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate) + 1;
-        }
         return new HolidayCalendarDAO().countScheduledWeekdays(conn, startDate, endDate);
+    }
+
+    private void ensureEventEntitlement(Connection conn, int employeeId, int leaveTypeId,
+            String reference, LocalDate start, LocalDate end, BigDecimal requested,
+            BigDecimal entitlement, int requestId, int reviewerUserId) throws SQLException {
+        String sql = "SELECT COALESCE(SUM(total_days),0) FROM leave_requests WHERE employee_id=? AND leave_type_id=? "
+                + "AND qualifying_event_reference=? AND request_status='Approved' AND leave_request_id<>? FOR UPDATE";
+        BigDecimal used;
+        try (PreparedStatement ps=conn.prepareStatement(sql)) {
+            ps.setInt(1,employeeId); ps.setInt(2,leaveTypeId); ps.setString(3,reference.trim()); ps.setInt(4,requestId);
+            try(ResultSet rs=ps.executeQuery()){rs.next(); used=rs.getBigDecimal(1);}
+        }
+        if ("SLW".equalsIgnoreCase(findLeaveCode(conn, leaveTypeId))) {
+            if (end.isAfter(start.plusMonths(2).minusDays(1))) throw new IllegalStateException("SLW cannot exceed two calendar months for the same qualifying event.");
+        } else if (entitlement.signum() > 0 && used.add(requested).compareTo(entitlement) > 0) {
+            throw new IllegalStateException("This qualifying event would exceed the configured entitlement. Previously approved: " + used + " days.");
+        }
+        String eventSql = "INSERT INTO leave_qualifying_events (employee_id,leave_type_id,event_reference,event_start,event_end,verified_by,verified_at,event_status) "
+                + "SELECT ?,?,?,?, ?, ?, CURRENT_TIMESTAMP,'Verified' ON DUPLICATE KEY UPDATE event_end=VALUES(event_end), verified_by=VALUES(verified_by), verified_at=CURRENT_TIMESTAMP, event_status='Verified'";
+        try (PreparedStatement ps=conn.prepareStatement(eventSql)) {
+            ps.setInt(1,employeeId); ps.setInt(2,leaveTypeId); ps.setString(3,reference.trim());
+            ps.setDate(4,Date.valueOf(start)); ps.setDate(5,Date.valueOf(end)); ps.setInt(6,reviewerUserId); ps.executeUpdate();
+        }
+    }
+
+    private String findLeaveCode(Connection conn, int leaveTypeId) throws SQLException {
+        try(PreparedStatement ps=conn.prepareStatement("SELECT leave_code FROM leave_types WHERE leave_type_id=?")) {
+            ps.setInt(1,leaveTypeId); try(ResultSet rs=ps.executeQuery()){return rs.next()?rs.getString(1):"";}
+        }
     }
 
     private EmploymentInfo loadEmploymentInfo(Connection conn, int employeeId, boolean requireActive)
@@ -534,6 +574,7 @@ public class LeaveRequestDAO {
         if (endDate != null) request.setEndDate(endDate.toLocalDate());
 
         request.setTotalDays(rs.getBigDecimal("total_days"));
+        request.setQualifyingEventReference(rs.getString("qualifying_event_reference"));
         request.setReason(rs.getString("reason"));
         request.setRequestStatus(rs.getString("request_status"));
 

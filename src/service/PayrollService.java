@@ -2,6 +2,7 @@ package service;
 
 import dao.PayrollDAO;
 import model.Employee;
+import model.AttendancePayrollSummary;
 import model.Payroll;
 
 import java.math.BigDecimal;
@@ -60,7 +61,7 @@ public class PayrollService {
 
         Employee employee = payrollDAO.getEmployeeForPayroll(employeeId);
         if (employee == null) {
-            throw new IllegalArgumentException("Active employee or salary information was not found.");
+            throw new IllegalArgumentException("Employee or salary information was not found.");
         }
 
         BigDecimal monthlySalary = money(employee.getBasicSalary());
@@ -115,8 +116,11 @@ public class PayrollService {
         BigDecimal hourlyRate = computeHourlyRate(monthlySalary);
 
         BigDecimal basicPay = money(halfMonthlySalary.multiply(eligibilityRatio));
-        PayrollDAO.AttendancePayrollSummary attendance = payrollDAO.getAttendancePayrollSummary(
-                employeeId, eligibleStart, eligibleEnd);
+        // The DAO includes prior, not-yet-paid attendance carryovers as well as
+        // this cutoff's attendance. Employment eligibility is still calculated
+        // only for the selected cutoff above.
+        AttendancePayrollSummary attendance = payrollDAO.getAttendancePayrollSummary(
+                employeeId, payPeriodStart, payPeriodEnd);
 
         BigDecimal absenceDeduction = dailyRate.multiply(BigDecimal.valueOf(attendance.getAbsentDays()));
         BigDecimal halfDayDeduction = dailyRate.multiply(BigDecimal.valueOf(attendance.getHalfDays()))
@@ -185,6 +189,14 @@ public class PayrollService {
             throw new IllegalStateException("Calculated net pay is negative. Review the salary and deduction inputs.");
         }
         return payroll;
+    }
+
+    public boolean isFinalizationWindow(LocalDate periodStart, LocalDate today) {
+        return payrollDAO.isFinalizationWindow(periodStart, today);
+    }
+
+    public String finalizationWindowLabel(LocalDate periodStart) {
+        return payrollDAO.finalizationWindowLabel(periodStart);
     }
 
     public boolean isValidSemiMonthlyPeriod(LocalDate start, LocalDate end) {

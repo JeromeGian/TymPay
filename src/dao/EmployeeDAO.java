@@ -62,6 +62,38 @@ public class EmployeeDAO {
         return list;
     }
 
+    /**
+     * Payroll candidates for a selected cutoff. Includes currently inactive staff
+     * only when they have attendance in the cutoff or unincluded earlier attendance
+     * to carry forward, so a recent deactivation does not erase earned wages.
+     */
+    public List<Employee> getEmployeesForPayroll(LocalDate periodStart, LocalDate periodEnd) {
+        if (periodStart == null || periodEnd == null || periodEnd.isBefore(periodStart)) {
+            throw new IllegalArgumentException("A valid payroll date range is required.");
+        }
+        List<Employee> list = new ArrayList<>();
+        String sql = "SELECT e.* FROM employees e WHERE e.date_hired <= ? "
+                + "AND (e.employment_status <> 'Contractual' OR "
+                + "(e.contract_start_date IS NOT NULL AND e.contract_end_date IS NOT NULL "
+                + "AND e.contract_start_date <= ? AND e.contract_end_date >= ?)) "
+                + "AND (e.employee_status='Active' OR EXISTS (SELECT 1 FROM attendance a "
+                + "WHERE a.employee_id=e.employee_id AND a.attendance_date <= ? "
+                + "AND (a.attendance_date BETWEEN ? AND ? OR a.payroll_included=FALSE))) "
+                + "ORDER BY e.employee_id";
+        try (Connection conn = DBConnection.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setDate(1, Date.valueOf(periodEnd));
+            ps.setDate(2, Date.valueOf(periodEnd));
+            ps.setDate(3, Date.valueOf(periodStart));
+            ps.setDate(4, Date.valueOf(periodEnd));
+            ps.setDate(5, Date.valueOf(periodStart));
+            ps.setDate(6, Date.valueOf(periodEnd));
+            try (ResultSet rs = ps.executeQuery()) { while (rs.next()) list.add(mapRow(rs)); }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Unable to load employees eligible for the selected payroll period.", ex);
+        }
+        return list;
+    }
+
     public List<Employee> searchEmployee(String keyword, String department) {
         List<Employee> list = new ArrayList<>();
         StringBuilder sql = new StringBuilder(
@@ -157,9 +189,7 @@ public class EmployeeDAO {
             conn.setAutoCommit(false);
 
             String username = userDAO.generateNextUsername(conn, effectiveHireDate.getYear());
-            String code = (emp.getEmployeeCode() != null && !emp.getEmployeeCode().isBlank())
-                    ? emp.getEmployeeCode().trim()
-                    : username;
+            String code = username;
 
             Integer shiftId = emp.getShiftId() != null ? emp.getShiftId() : getDefaultShiftId(conn);
 
@@ -274,8 +304,8 @@ public class EmployeeDAO {
         if (emp.getEmployeeCode() != null && emp.getEmployeeCode().trim().length() > 30) {
             return "Employee code must not exceed 30 characters.";
         }
-        if (emp.getContactNumber() != null && emp.getContactNumber().trim().length() > 30) {
-            return "Contact number must not exceed 30 characters.";
+        if (emp.getContactNumber() == null || !emp.getContactNumber().trim().matches("^09[0-9]{9}$")) {
+            return "Contact number must contain exactly 11 digits and start with 09.";
         }
         if (emp.getHomeAddress() != null && emp.getHomeAddress().trim().length() > 255) {
             return "Home address must not exceed 255 characters.";
@@ -297,6 +327,10 @@ public class EmployeeDAO {
 
         BigDecimal salary = emp.getBasicSalary() != null ? emp.getBasicSalary() : BigDecimal.ZERO;
         if (salary.signum() < 0) return "Basic salary cannot be negative.";
+        model.JobPosition allowedPosition = model.JobPosition.find(emp.getPosition());
+        if (allowedPosition == null || !allowedPosition.contains(salary)) {
+            return "Position is invalid or salary is outside the configured position range.";
+        }
         BigDecimal normalizedSalary = salary.stripTrailingZeros();
         if (normalizedSalary.scale() > 2
                 || normalizedSalary.precision() - normalizedSalary.scale() > 10) {
@@ -366,6 +400,15 @@ public class EmployeeDAO {
         }
         if (!"Male".equals(emp.getSex()) && !"Female".equals(emp.getSex())) {
             System.err.println("Employee sex must be Male or Female.");
+            return false;
+        }
+        if (emp.getContactNumber() == null || !emp.getContactNumber().trim().matches("^09[0-9]{9}$")) {
+            System.err.println("Contact number must contain exactly 11 digits and start with 09.");
+            return false;
+        }
+        model.JobPosition allowedPosition = model.JobPosition.find(emp.getPosition());
+        if (allowedPosition == null || !allowedPosition.contains(emp.getBasicSalary())) {
+            System.err.println("Position is invalid or salary is outside the configured position range.");
             return false;
         }
 

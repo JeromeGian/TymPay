@@ -4,20 +4,22 @@
 -- MySQL 8.0+
 -- =====================================================
 
--- WARNING: This deletes the existing database and its data.
-DROP DATABASE IF EXISTS tympay_db;
-
-CREATE DATABASE tympay_db
+CREATE DATABASE IF NOT EXISTS tympay_db
 CHARACTER SET utf8mb4
 COLLATE utf8mb4_unicode_ci;
 
 USE tympay_db;
 
+CREATE TABLE IF NOT EXISTS schema_version (
+    version_number INT NOT NULL PRIMARY KEY,
+    applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- =====================================================
 -- 0. SHIFTS (Matches Employee.shiftId & EmployeeDAO)
 -- =====================================================
 
-CREATE TABLE shifts (
+CREATE TABLE IF NOT EXISTS shifts (
     shift_id INT AUTO_INCREMENT PRIMARY KEY,
     shift_name VARCHAR(50) NOT NULL UNIQUE,
     start_time TIME NOT NULL,
@@ -33,7 +35,30 @@ CREATE TABLE shifts (
 -- 0A. NATIONAL HOLIDAY CALENDAR
 -- =====================================================
 
-CREATE TABLE holidays (
+CREATE TABLE IF NOT EXISTS employee_code_sequences (
+    hire_year SMALLINT NOT NULL PRIMARY KEY,
+    next_sequence INT NOT NULL,
+    CONSTRAINT chk_employee_sequence_positive CHECK (next_sequence > 0)
+);
+
+CREATE TABLE IF NOT EXISTS job_positions (
+    position_id INT AUTO_INCREMENT PRIMARY KEY,
+    position_name VARCHAR(120) NOT NULL UNIQUE,
+    minimum_salary DECIMAL(12,2) NOT NULL,
+    maximum_salary DECIMAL(12,2) NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    CONSTRAINT chk_position_salary_range CHECK (minimum_salary > 0 AND maximum_salary >= minimum_salary)
+);
+
+INSERT INTO job_positions (position_name, minimum_salary, maximum_salary, is_active) VALUES
+('IT Helpdesk / Technical Support',17700.00,22500.00,TRUE),
+('Junior Software Developer',27000.00,32000.00,TRUE),
+('QA Automation Engineer',35000.00,43000.00,TRUE),
+('Senior Systems & Network Administrator',52000.00,67000.00,TRUE)
+ON DUPLICATE KEY UPDATE minimum_salary=VALUES(minimum_salary),
+maximum_salary=VALUES(maximum_salary), is_active=TRUE;
+
+CREATE TABLE IF NOT EXISTS holidays (
     holiday_date DATE PRIMARY KEY,
     holiday_name VARCHAR(150) NOT NULL,
     holiday_type ENUM('Regular Holiday', 'Special Non-Working', 'Special Working') NOT NULL,
@@ -46,7 +71,7 @@ CREATE TABLE holidays (
 -- 1. EMPLOYEES
 -- =====================================================
 
-CREATE TABLE employees (
+CREATE TABLE IF NOT EXISTS employees (
     employee_id INT AUTO_INCREMENT PRIMARY KEY,
     employee_code VARCHAR(30) NULL UNIQUE,
     first_name VARCHAR(50) NOT NULL,
@@ -95,7 +120,7 @@ CREATE INDEX idx_employees_status ON employees (employee_status, employment_stat
 -- 2. SYSTEM USERS & LOGIN COMPATIBILITY VIEW
 -- =====================================================
 
-CREATE TABLE system_users (
+CREATE TABLE IF NOT EXISTS system_users (
     user_id INT AUTO_INCREMENT PRIMARY KEY,
     employee_id INT NULL,
     username VARCHAR(50) NOT NULL UNIQUE,
@@ -140,7 +165,7 @@ FROM system_users;
 -- Stores account recovery requests submitted from the login screen.
 -- Managers review requests before credentials are reset.
 
-CREATE TABLE password_reset_requests (
+CREATE TABLE IF NOT EXISTS password_reset_requests (
     request_id INT AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL,
     submitted_email VARCHAR(254) NULL,
@@ -172,7 +197,7 @@ CREATE INDEX idx_password_reset_status_date
 -- 3. ATTENDANCE
 -- =====================================================
 
-CREATE TABLE attendance (
+CREATE TABLE IF NOT EXISTS attendance (
     attendance_id INT AUTO_INCREMENT PRIMARY KEY,
     employee_id INT NOT NULL,
     attendance_date DATE NOT NULL,
@@ -181,6 +206,8 @@ CREATE TABLE attendance (
     total_hours DECIMAL(6,2) NOT NULL DEFAULT 0.00,
     total_working_hours DECIMAL(6,2) NOT NULL DEFAULT 0.00,
     overtime_hours DECIMAL(6,2) NOT NULL DEFAULT 0.00,
+    approved_overtime_hours DECIMAL(6,2) NOT NULL DEFAULT 0.00,
+    payroll_included BOOLEAN NOT NULL DEFAULT FALSE,
     late_minutes INT NOT NULL DEFAULT 0,
     attendance_status ENUM(
         'Present',
@@ -200,6 +227,7 @@ CREATE TABLE attendance (
             total_hours >= 0.00
             AND total_working_hours >= 0.00
             AND overtime_hours >= 0.00
+            AND approved_overtime_hours >= 0.00
             AND late_minutes >= 0
         ),
 
@@ -217,7 +245,7 @@ CREATE INDEX idx_attendance_date_status ON attendance (attendance_date, attendan
 -- 4. LEAVE TYPES
 -- =====================================================
 
-CREATE TABLE leave_types (
+CREATE TABLE IF NOT EXISTS leave_types (
     leave_type_id INT AUTO_INCREMENT PRIMARY KEY,
     leave_code VARCHAR(10) NOT NULL UNIQUE,
     leave_name VARCHAR(100) NOT NULL UNIQUE,
@@ -225,6 +253,9 @@ CREATE TABLE leave_types (
     leave_period ENUM('Annual', 'Per Event')
         NOT NULL DEFAULT 'Annual',
     eligible_sex ENUM('Any', 'Male', 'Female') NOT NULL DEFAULT 'Any',
+    day_count_rule ENUM('WORKING_DAYS', 'CALENDAR_DAYS', 'CALENDAR_MONTHS') NOT NULL DEFAULT 'WORKING_DAYS',
+    eligibility_note VARCHAR(500) NULL,
+    requires_manager_verification BOOLEAN NOT NULL DEFAULT FALSE,
     description VARCHAR(255) NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 
@@ -237,7 +268,7 @@ CREATE TABLE leave_types (
 -- 5. LEAVE BALANCES
 -- =====================================================
 
-CREATE TABLE leave_balances (
+CREATE TABLE IF NOT EXISTS leave_balances (
     leave_balance_id INT AUTO_INCREMENT PRIMARY KEY,
     employee_id INT NOT NULL,
     leave_type_id INT NOT NULL,
@@ -273,11 +304,26 @@ CREATE TABLE leave_balances (
 );
 
 
+CREATE TABLE IF NOT EXISTS employee_leave_eligibility (
+    eligibility_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    employee_id INT NOT NULL,
+    leave_type_id INT NOT NULL,
+    eligibility_status ENUM('Pending','Verified','Rejected') NOT NULL DEFAULT 'Pending',
+    document_reference VARCHAR(255) NULL,
+    verified_by INT NULL,
+    verified_at DATETIME NULL,
+    remarks VARCHAR(500) NULL,
+    UNIQUE KEY uq_employee_leave_eligibility (employee_id, leave_type_id),
+    FOREIGN KEY (employee_id) REFERENCES employees(employee_id) ON DELETE CASCADE,
+    FOREIGN KEY (leave_type_id) REFERENCES leave_types(leave_type_id) ON DELETE RESTRICT,
+    FOREIGN KEY (verified_by) REFERENCES system_users(user_id) ON DELETE SET NULL
+);
+
 -- =====================================================
 -- 6. EMPLOYEE REQUESTS
 -- =====================================================
 
-CREATE TABLE employee_requests (
+CREATE TABLE IF NOT EXISTS employee_requests (
     request_id INT AUTO_INCREMENT PRIMARY KEY,
     employee_id INT NOT NULL,
     request_type ENUM(
@@ -339,13 +385,14 @@ CREATE INDEX idx_employee_requests_status ON employee_requests (request_status, 
 -- 7. LEAVE REQUESTS
 -- =====================================================
 
-CREATE TABLE leave_requests (
+CREATE TABLE IF NOT EXISTS leave_requests (
     leave_request_id INT AUTO_INCREMENT PRIMARY KEY,
     employee_id INT NOT NULL,
     leave_type_id INT NOT NULL,
     start_date DATE NOT NULL,
     end_date DATE NOT NULL,
     total_days DECIMAL(6,2) NOT NULL,
+    qualifying_event_reference VARCHAR(100) NULL,
     reason TEXT NULL,
     request_status ENUM(
         'Pending',
@@ -390,7 +437,7 @@ CREATE INDEX idx_leave_requests_status ON leave_requests (request_status, start_
 -- 8. LEAVE DOCUMENTS
 -- =====================================================
 
-CREATE TABLE leave_documents (
+CREATE TABLE IF NOT EXISTS leave_documents (
     document_id INT AUTO_INCREMENT PRIMARY KEY,
     leave_request_id INT NOT NULL,
     file_name VARCHAR(255) NOT NULL,
@@ -409,7 +456,7 @@ CREATE TABLE leave_documents (
 -- 9. PAYROLL (Aligned with PayrollDAO & EmployeePayslipDAO)
 -- =====================================================
 
-CREATE TABLE payroll (
+CREATE TABLE IF NOT EXISTS payroll (
     payroll_id INT AUTO_INCREMENT PRIMARY KEY,
     employee_id INT NOT NULL,
     pay_period_start DATE NOT NULL,
@@ -463,7 +510,7 @@ CREATE TABLE payroll (
 -- 10. PAYROLL DEDUCTIONS
 -- =====================================================
 
-CREATE TABLE payroll_deductions (
+CREATE TABLE IF NOT EXISTS payroll_deductions (
     deduction_id INT AUTO_INCREMENT PRIMARY KEY,
     payroll_id INT NOT NULL,
     deduction_name VARCHAR(100) NOT NULL,
@@ -486,7 +533,7 @@ CREATE TABLE payroll_deductions (
 -- 11. PAYSLIPS
 -- =====================================================
 
-CREATE TABLE payslips (
+CREATE TABLE IF NOT EXISTS payslips (
     payslip_id INT AUTO_INCREMENT PRIMARY KEY,
     payroll_id INT NOT NULL UNIQUE,
     payslip_number VARCHAR(50) NOT NULL UNIQUE,
@@ -505,7 +552,7 @@ CREATE TABLE payslips (
 -- 12. SESSIONS
 -- =====================================================
 
-CREATE TABLE sessions (
+CREATE TABLE IF NOT EXISTS sessions (
     session_id INT AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL,
     login_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -527,7 +574,7 @@ CREATE TABLE sessions (
 -- 13. DATABASE BACKUPS
 -- =====================================================
 
-CREATE TABLE database_backups (
+CREATE TABLE IF NOT EXISTS database_backups (
     backup_id INT AUTO_INCREMENT PRIMARY KEY,
     backup_name VARCHAR(255) NOT NULL,
     backup_path VARCHAR(500) NOT NULL,
@@ -550,7 +597,7 @@ CREATE TABLE database_backups (
 -- 14. FAQS
 -- =====================================================
 
-CREATE TABLE faqs (
+CREATE TABLE IF NOT EXISTS faqs (
     faq_id INT AUTO_INCREMENT PRIMARY KEY,
     question TEXT NOT NULL,
     answer TEXT NOT NULL,
@@ -564,7 +611,7 @@ CREATE TABLE faqs (
 -- 15. USER GUIDES
 -- =====================================================
 
-CREATE TABLE user_guides (
+CREATE TABLE IF NOT EXISTS user_guides (
     guide_id INT AUTO_INCREMENT PRIMARY KEY,
     guide_title VARCHAR(150) NOT NULL,
     guide_description TEXT NULL,
@@ -579,7 +626,7 @@ CREATE TABLE user_guides (
 -- 16. SUPPORT CONTACTS
 -- =====================================================
 
-CREATE TABLE support_contacts (
+CREATE TABLE IF NOT EXISTS support_contacts (
     support_id INT AUTO_INCREMENT PRIMARY KEY,
     contact_name VARCHAR(100) NOT NULL,
     contact_email VARCHAR(150) NULL,
@@ -590,11 +637,12 @@ CREATE TABLE support_contacts (
 
 
 -- =====================================================
--- DEFAULT SHIFT & SAMPLE EMPLOYEE RECORDS
+-- DEFAULT SHIFT & SYSTEM POLICY CONFIGURATION
 -- =====================================================
 
 INSERT INTO shifts (shift_name, start_time, end_time, grace_period_minutes)
-VALUES ('Standard Day Shift', '09:00:00', '18:00:00', 15);
+VALUES ('Standard Day Shift', '09:00:00', '18:00:00', 15)
+ON DUPLICATE KEY UPDATE start_time=VALUES(start_time), end_time=VALUES(end_time), grace_period_minutes=VALUES(grace_period_minutes);
 
 INSERT IGNORE INTO holidays (holiday_date, holiday_name, holiday_type) VALUES
 -- 2026: Proclamation No. 1006, Series of 2025
@@ -643,113 +691,49 @@ INSERT IGNORE INTO holidays (holiday_date, holiday_name, holiday_type) VALUES
 -- Eidul Fitr/Eidul Adha dates are intentionally added later, after official proclamations.
 
 
-INSERT INTO employees (
-    employee_id,
-    employee_code,
-    first_name,
-    middle_name,
-    last_name,
-    sex,
-    date_hired,
-    employment_status,
-    employee_status,
-    shift_id
-)
-VALUES
-(1, 'EMP-2601', 'Beatrice', 'Gayle', 'Tadina', 'Female', '2026-01-01', 'Regular', 'Active', 1),
-(2, 'EMP-2602', 'Jerome', 'Gian', 'Lambio', 'Male', '2026-01-03', 'Regular', 'Active', 1);
-
+-- No employee records are inserted in the production schema.
 
 -- =====================================================
 -- EXACTLY 10 LEAVE TYPES
 -- =====================================================
 
 INSERT INTO leave_types (
-    leave_code,
-    leave_name,
-    total_days,
-    leave_period,
-    eligible_sex,
-    description
+    leave_code, leave_name, total_days, leave_period, eligible_sex,
+    day_count_rule, eligibility_note, requires_manager_verification, description
 )
 VALUES
-('SIL', 'Service Incentive', 5.00, 'Annual', 'Any', 'Service Incentive Leave'),
-('EL', 'Emergency', 3.00, 'Annual', 'Any', 'Emergency Leave'),
-('VL', 'Vacation', 15.00, 'Annual', 'Any', 'Vacation Leave'),
-('SL', 'Sick', 15.00, 'Annual', 'Any', 'Sick Leave'),
-('ML', 'Maternity', 105.00, 'Per Event', 'Female', 'Maternity Leave'),
-('PL', 'Paternity', 7.00, 'Per Event', 'Male', 'Paternity Leave'),
-('SPL', 'Solo Parent', 7.00, 'Annual', 'Any', 'Solo Parent Leave'),
-('SLW', 'Special Leave for Women', 30.00, 'Per Event', 'Female', 'Special Leave for Women'),
-('VAWC', 'VAWC', 10.00, 'Per Event', 'Female', 'Violence Against Women and Their Children Leave'),
-('ADL', 'Adoption', 60.00, 'Per Event', 'Any', 'Adoption Leave');
+('SIL', 'Service Incentive', 5.00, 'Annual', 'Any', 'WORKING_DAYS',
+ 'General statutory SIL eligibility generally requires at least one year of service; exemptions and more favorable company benefits may apply.', TRUE,
+ 'Service Incentive Leave; configured credit is not automatically granted until eligibility is met.'),
+('EL', 'Emergency', 3.00, 'Annual', 'Any', 'WORKING_DAYS',
+ 'Company-provided benefit; subject to company policy.', FALSE, 'Company Emergency Leave'),
+('VL', 'Vacation', 15.00, 'Annual', 'Any', 'WORKING_DAYS',
+ 'Company-provided benefit; subject to company policy.', FALSE, 'Company Vacation Leave'),
+('SL', 'Sick', 15.00, 'Annual', 'Any', 'WORKING_DAYS',
+ 'Company-provided benefit; subject to company policy.', FALSE, 'Company Sick Leave'),
+('ML', 'Maternity', 105.00, 'Per Event', 'Female', 'CALENDAR_DAYS',
+ 'Qualifying event and statutory conditions must be verified; miscarriage/emergency termination has a different duration.', TRUE,
+ 'Maternity benefit; configured 105-day maximum is for qualifying live childbirth cases.'),
+('PL', 'Paternity', 7.00, 'Per Event', 'Male', 'WORKING_DAYS',
+ 'Qualifying married male employee and statutory conditions must be verified.', TRUE, 'Paternity Leave'),
+('SPL', 'Solo Parent', 7.00, 'Annual', 'Any', 'WORKING_DAYS',
+ 'Requires verified solo-parent qualification and valid documentation; not a universal employee entitlement.', TRUE,
+ 'Solo Parent Leave; subject to qualifying requirements.'),
+('SLW', 'Special Leave for Women', 60.00, 'Per Event', 'Female', 'CALENDAR_MONTHS',
+ 'Up to two months for qualifying surgery due to gynecological disorders; verify statutory conditions.', TRUE,
+ 'Special Leave Benefit for Women; stored as calendar-month entitlement.'),
+('VAWC', 'VAWC', 10.00, 'Per Event', 'Female', 'WORKING_DAYS',
+ 'Requires qualifying victim status and supporting documentation; extensions require legal review.', TRUE,
+ 'Leave under the Anti-Violence Against Women and Their Children Act.'),
+('ADL', 'Adoption', 0.00, 'Per Event', 'Any', 'CALENDAR_DAYS',
+ 'Do not use a universal 60-day grant; verify applicable adoptive-parent benefit and qualifying conditions.', TRUE,
+ 'Adoption-related leave; entitlement determined by applicable law and Manager verification.')
+ON DUPLICATE KEY UPDATE
+ leave_name = VALUES(leave_name), total_days = VALUES(total_days),
+ leave_period = VALUES(leave_period), eligible_sex = VALUES(eligible_sex),
+ day_count_rule = VALUES(day_count_rule), eligibility_note = VALUES(eligibility_note),
+ requires_manager_verification = VALUES(requires_manager_verification), description = VALUES(description);
 
 
--- =====================================================
--- INITIAL ANNUAL LEAVE BALANCES FOR SEEDED EMPLOYEES
--- =====================================================
--- Per Event leave types are intentionally excluded here.
--- Their credits depend on eligibility and a qualifying event.
-INSERT INTO leave_balances (
-    employee_id,
-    leave_type_id,
-    leave_year,
-    total_leave_credits,
-    used_leave_credits
-)
-SELECT
-    e.employee_id,
-    lt.leave_type_id,
-    YEAR(CURDATE()),
-    lt.total_days,
-    0.00
-FROM employees e
-CROSS JOIN leave_types lt
-WHERE lt.leave_period = 'Annual';
+-- Employee leave balances are initialized transactionally during employee creation.
 
-
--- =====================================================
--- SAMPLE SYSTEM USERS
--- =====================================================
-
-INSERT INTO system_users (
-    employee_id,
-    username,
-    password_hash,
-    employee_pin_hash,
-    user_role,
-    account_status
-)
-VALUES
-(
-    NULL,
-    'MNG-0001',
-    '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9',
-    NULL,
-    'Manager',
-    'Active'
-),
-(
-    NULL,
-    'PRC-0001',
-    '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9',
-    NULL,
-    'Payroll Clerk',
-    'Active'
-),
-(
-    1,
-    'EMP-2601',
-    '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9',
-    '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4',
-    'Employee',
-    'Active'
-),
-(
-    2,
-    'EMP-2602',
-    '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9',
-    'c57a5df4f97ed6914116e5fd1348406064834f22503d890eb571af442ac4b4c3',
-    'Employee',
-    'Active'
-);

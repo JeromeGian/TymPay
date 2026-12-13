@@ -141,6 +141,9 @@ public class LeaveTypeDAO {
         leaveType.setTotalDays(rs.getDouble("total_days"));
         leaveType.setLeavePeriod(rs.getString("leave_period"));
         leaveType.setEligibleSex(rs.getString("eligible_sex"));
+        try { leaveType.setDayCountRule(rs.getString("day_count_rule")); } catch (SQLException ignored) { }
+        try { leaveType.setEligibilityNote(rs.getString("eligibility_note")); } catch (SQLException ignored) { }
+        try { leaveType.setRequiresManagerVerification(rs.getBoolean("requires_manager_verification")); } catch (SQLException ignored) { }
         leaveType.setDescription(rs.getString("description"));
         return leaveType;
     }

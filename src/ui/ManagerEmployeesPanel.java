@@ -54,7 +54,11 @@ import javax.swing.table.DefaultTableModel;
 
 import dao.EmployeeDAO;
 import model.Employee;
+import model.JobPosition;
 import model.SystemConstants;
+import dao.JobPositionDAO;
+import dao.EmployeeLeaveEligibilityDAO;
+import model.User;
 
 /**
  * Manager Employees content panel. Manages the live employee directory,
@@ -78,6 +82,8 @@ public class ManagerEmployeesPanel extends JPanel {
 
     private final EmployeeDAO employeeDAO = new EmployeeDAO();
     private final Runnable onDataChanged;
+    private final User currentUser;
+    private final EmployeeLeaveEligibilityDAO leaveEligibilityDAO = new EmployeeLeaveEligibilityDAO();
 
     private final CardLayout subLayout = new CardLayout();
     private final JPanel subHost = new JPanel(subLayout);
@@ -107,7 +113,8 @@ public class ManagerEmployeesPanel extends JPanel {
     private JComboBox<String> cmbAddSex;
     private JTextField txtAddEmpCode;
     private JTextField txtAddDateHired;
-    private JTextField txtAddPosition;
+    private JComboBox<JobPosition> cmbAddPosition;
+    private JLabel lblAddSalaryRange;
     private JTextField txtAddBasicSalary;
     private JTextField txtAddDepartment;
     private JComboBox<String> cmbAddEmploymentType;
@@ -125,7 +132,8 @@ public class ManagerEmployeesPanel extends JPanel {
     private JComboBox<String> cmbEditSex;
     private JTextField txtEditEmpCode;
     private JTextField txtEditDateHired;
-    private JTextField txtEditPosition;
+    private JComboBox<JobPosition> cmbEditPosition;
+    private JLabel lblEditSalaryRange;
     private JTextField txtEditDepartment;
     private JTextField txtEditBasicSalary;
     private JComboBox<String> cmbEditEmploymentType;
@@ -134,6 +142,11 @@ public class ManagerEmployeesPanel extends JPanel {
     private JPanel editContractDateSection;
 
     public ManagerEmployeesPanel(Runnable onDataChanged) {
+        this(null, onDataChanged);
+    }
+
+    public ManagerEmployeesPanel(User currentUser, Runnable onDataChanged) {
+        this.currentUser = currentUser;
         this.onDataChanged = onDataChanged;
 
         setPreferredSize(new Dimension(
@@ -601,7 +614,7 @@ public class ManagerEmployeesPanel extends JPanel {
         employeeDetailPanel.add(fieldsWrapper, BorderLayout.CENTER);
 
         // Bottom Action Buttons (Unclipped 50/50 split)
-        JPanel actionBar = new JPanel(new GridLayout(1, 2, 10, 0));
+        JPanel actionBar = new JPanel(new GridLayout(1, 3, 8, 0));
         actionBar.setOpaque(false);
         actionBar.setBorder(BorderFactory.createEmptyBorder(12, 0, 0, 0));
 
@@ -613,6 +626,17 @@ public class ManagerEmployeesPanel extends JPanel {
         btnDelete.setPreferredSize(new Dimension(0, 32));
         btnDelete.addActionListener(e -> handleDisableOrDeleteEmployee(selectedEmployee));
         actionBar.add(btnDelete);
+
+        ManagerDashboardPanel.RoundedButton btnVerifyLeave =
+                new ManagerDashboardPanel.RoundedButton(
+                        "Verify Solo Parent", new Color(54, 112, 83), Color.WHITE, 14);
+        btnVerifyLeave.setFont(new Font("SansSerif", Font.BOLD, 11));
+        btnVerifyLeave.setMargin(new Insets(0, 5, 0, 5));
+        btnVerifyLeave.setPreferredSize(new Dimension(0, 32));
+        btnVerifyLeave.setEnabled(currentUser != null && "Manager".equalsIgnoreCase(currentUser.getUserRole())
+                && "Active".equalsIgnoreCase(selectedEmployee.getEmployeeStatus()));
+        btnVerifyLeave.addActionListener(e -> verifySoloParentEligibility(selectedEmployee));
+        actionBar.add(btnVerifyLeave);
 
         ManagerDashboardPanel.RoundedButton btnEdit =
                 new ManagerDashboardPanel.RoundedButton(
@@ -627,6 +651,33 @@ public class ManagerEmployeesPanel extends JPanel {
 
         employeeDetailPanel.revalidate();
         employeeDetailPanel.repaint();
+    }
+
+    private void verifySoloParentEligibility(Employee employee) {
+        if (employee == null || currentUser == null || currentUser.getUserId() <= 0) return;
+        JTextField reference = new JTextField(24);
+        JTextField remarks = new JTextField(24);
+        JPanel form = new JPanel(new GridLayout(0, 1, 4, 4));
+        form.add(new JLabel("Solo Parent ID / supporting-document reference (required):"));
+        form.add(reference);
+        form.add(new JLabel("Manager remarks (optional):"));
+        form.add(remarks);
+        form.add(new JLabel("This records a reference only; no document file is uploaded."));
+        int choice = JOptionPane.showConfirmDialog(this, form,
+                "Verify Solo Parent Eligibility — " + employee.getFullName(),
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (choice != JOptionPane.OK_OPTION) return;
+        try {
+            leaveEligibilityDAO.verifySoloParentEligibility(employee.getEmployeeId(), currentUser.getUserId(),
+                    reference.getText(), remarks.getText());
+            JOptionPane.showMessageDialog(this,
+                    "Solo Parent eligibility was recorded as verified. The applicable current-year balance was initialized when eligible.",
+                    "Eligibility Updated", JOptionPane.INFORMATION_MESSAGE);
+            if (onDataChanged != null) onDataChanged.run();
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Unable to verify eligibility.\n" + ex.getMessage(),
+                    "Eligibility Verification", JOptionPane.WARNING_MESSAGE);
+        }
     }
 
     private void addDetailRow(JPanel container, String key, String value) {
@@ -713,15 +764,17 @@ public class ManagerEmployeesPanel extends JPanel {
         addFormGridItem(card, formSectionTitle("Employment details"), 0, 3, 3, true);
 
         txtAddEmpCode = createRoundedField();
-        txtAddEmpCode.setToolTipText("Leave blank to auto-generate an employee ID.");
+        txtAddEmpCode.setEditable(false);
+        txtAddEmpCode.setToolTipText("Automatically generated from date hired.");
         addFormGridItem(card, labeledField("Employee ID", txtAddEmpCode), 0, 4, 1, false);
 
         txtAddDateHired = createRoundedField();
         txtAddDateHired.setToolTipText("MM/DD/YYYY or YYYY-MM-DD");
         addFormGridItem(card, labeledField("Date hired *", createDatePickerInput(txtAddDateHired)), 1, 4, 1, false);
 
-        txtAddPosition = createRoundedField();
-        addFormGridItem(card, labeledField("Position *", txtAddPosition), 2, 4, 1, false);
+        cmbAddPosition = createPositionCombo();
+        lblAddSalaryRange = createSalaryRangeLabel();
+        addFormGridItem(card, labeledField("Position *", createPositionInput(cmbAddPosition, lblAddSalaryRange)), 2, 4, 1, false);
 
         txtAddDepartment = createRoundedField();
         addFormGridItem(card, labeledField("Department", txtAddDepartment), 0, 5, 1, false);
@@ -835,7 +888,8 @@ public class ManagerEmployeesPanel extends JPanel {
         txtAddDateHired.setText("");
         txtAddContractStartDate.setText("");
         txtAddContractEndDate.setText("");
-        txtAddPosition.setText("");
+        if (cmbAddPosition.getItemCount() > 0) cmbAddPosition.setSelectedIndex(0);
+        updateSalaryRange(cmbAddPosition, lblAddSalaryRange);
         txtAddBasicSalary.setText("");
         txtAddDepartment.setText("");
         cmbAddEmploymentType.setSelectedIndex(0);
@@ -851,7 +905,8 @@ public class ManagerEmployeesPanel extends JPanel {
                 ? (String) cmbAddSex.getSelectedItem() : null;
         String empCode = txtAddEmpCode.getText().trim();
         String hiredText = txtAddDateHired.getText().trim();
-        String position = txtAddPosition.getText().trim();
+        JobPosition selectedPosition = (JobPosition) cmbAddPosition.getSelectedItem();
+        String position = selectedPosition == null ? "" : selectedPosition.getName();
         String salaryText = txtAddBasicSalary.getText().trim();
         String department = txtAddDepartment.getText().trim();
         String empType = (String) cmbAddEmploymentType.getSelectedItem();
@@ -881,6 +936,11 @@ public class ManagerEmployeesPanel extends JPanel {
             JOptionPane.showMessageDialog(this,
                     "Please fill in all required fields marked with *.",
                     "Missing Information", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        if (!contact.matches("^09[0-9]{9}$")) {
+            JOptionPane.showMessageDialog(this, "Contact number must contain exactly 11 digits and start with 09 (example: 09732931237).", "Invalid Contact Number", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
@@ -933,6 +993,12 @@ public class ManagerEmployeesPanel extends JPanel {
             JOptionPane.showMessageDialog(this,
                     "Enter a nonnegative salary with no more than 2 decimal places (maximum 10 whole-number digits).",
                     "Invalid Salary", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        if (selectedPosition == null || !selectedPosition.contains(basicSalary)) {
+            JOptionPane.showMessageDialog(this, selectedPosition == null ? "Please select a position." : selectedPosition.getRangeLabel(),
+                    "Salary Outside Position Range", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
@@ -1031,14 +1097,16 @@ public class ManagerEmployeesPanel extends JPanel {
         addFormGridItem(card, formSectionTitle("Employment details"), 0, 3, 3, true);
 
         txtEditEmpCode = createRoundedField();
+        txtEditEmpCode.setEditable(false);
         addFormGridItem(card, labeledField("Employee ID", txtEditEmpCode), 0, 4, 1, false);
 
         txtEditDateHired = createRoundedField();
         txtEditDateHired.setToolTipText("MM/DD/YYYY or YYYY-MM-DD");
         addFormGridItem(card, labeledField("Date hired *", createDatePickerInput(txtEditDateHired)), 1, 4, 1, false);
 
-        txtEditPosition = createRoundedField();
-        addFormGridItem(card, labeledField("Position *", txtEditPosition), 2, 4, 1, false);
+        cmbEditPosition = createPositionCombo();
+        lblEditSalaryRange = createSalaryRangeLabel();
+        addFormGridItem(card, labeledField("Position *", createPositionInput(cmbEditPosition, lblEditSalaryRange)), 2, 4, 1, false);
 
         txtEditDepartment = createRoundedField();
         addFormGridItem(card, labeledField("Department", txtEditDepartment), 0, 5, 1, false);
@@ -1147,7 +1215,8 @@ public class ManagerEmployeesPanel extends JPanel {
                 ? emp.getContractStartDate().format(INPUT_DATE_FORMAT) : "");
         txtEditContractEndDate.setText(emp.getContractEndDate() != null
                 ? emp.getContractEndDate().format(INPUT_DATE_FORMAT) : "");
-        txtEditPosition.setText(emp.getPosition() != null ? emp.getPosition() : "");
+        if (emp.getPosition() != null) cmbEditPosition.setSelectedItem(JobPosition.find(emp.getPosition()));
+        updateSalaryRange(cmbEditPosition, lblEditSalaryRange);
         txtEditDepartment.setText(emp.getDepartment() != null ? emp.getDepartment() : "");
         txtEditBasicSalary.setText(emp.getBasicSalary() != null ? emp.getBasicSalary().toPlainString() : "0.00");
 
@@ -1174,7 +1243,8 @@ public class ManagerEmployeesPanel extends JPanel {
                 ? (String) cmbEditSex.getSelectedItem() : null;
         String empCode = txtEditEmpCode.getText().trim();
         String hiredText = txtEditDateHired.getText().trim();
-        String position = txtEditPosition.getText().trim();
+        JobPosition selectedPosition = (JobPosition) cmbEditPosition.getSelectedItem();
+        String position = selectedPosition == null ? "" : selectedPosition.getName();
         String department = txtEditDepartment.getText().trim();
         String salaryText = txtEditBasicSalary.getText().trim();
         String empType = (String) cmbEditEmploymentType.getSelectedItem();
@@ -1207,6 +1277,11 @@ public class ManagerEmployeesPanel extends JPanel {
             return;
         }
 
+        if (!contact.matches("^09[0-9]{9}$")) {
+            JOptionPane.showMessageDialog(this, "Contact number must contain exactly 11 digits and start with 09 (example: 09732931237).", "Invalid Contact Number", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
         LocalDate dob = parseFlexibleDate(dobText);
         if (dob == null) {
             JOptionPane.showMessageDialog(this,
@@ -1233,6 +1308,12 @@ public class ManagerEmployeesPanel extends JPanel {
             JOptionPane.showMessageDialog(this,
                     "Please enter a valid numeric Basic salary.",
                     "Invalid Salary", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        if (selectedPosition == null || !selectedPosition.contains(basicSalary)) {
+            JOptionPane.showMessageDialog(this, selectedPosition == null ? "Please select a position." : selectedPosition.getRangeLabel(),
+                    "Salary Outside Position Range", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
@@ -1326,6 +1407,38 @@ public class ManagerEmployeesPanel extends JPanel {
         wrapper.add(field, BorderLayout.CENTER);
         wrapper.add(calendarButton, BorderLayout.EAST);
         return wrapper;
+    }
+
+    private JComboBox<JobPosition> createPositionCombo() {
+        JComboBox<JobPosition> combo = new JComboBox<>(new JobPositionDAO().getActivePositions().toArray(new JobPosition[0]));
+        combo.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        combo.setBackground(Color.WHITE);
+        combo.setPreferredSize(new Dimension(210, 30));
+        return combo;
+    }
+
+    private JLabel createSalaryRangeLabel() {
+        JLabel label = new JLabel("Select a position to view the salary range.");
+        label.setFont(new Font("SansSerif", Font.ITALIC, 10));
+        label.setForeground(ManagerDashboardPanel.GRAY_TEXT);
+        return label;
+    }
+
+    private JPanel createPositionInput(JComboBox<JobPosition> combo, JLabel rangeLabel) {
+        JPanel panel = new JPanel();
+        panel.setOpaque(false);
+        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+        combo.addActionListener(e -> updateSalaryRange(combo, rangeLabel));
+        panel.add(combo);
+        panel.add(rangeLabel);
+        updateSalaryRange(combo, rangeLabel);
+        return panel;
+    }
+
+    private void updateSalaryRange(JComboBox<JobPosition> combo, JLabel label) {
+        if (combo == null || label == null) return;
+        JobPosition position = (JobPosition) combo.getSelectedItem();
+        label.setText(position == null ? "No position selected." : position.getRangeLabel());
     }
 
     private JPanel createContractDateSection(JTextField startField, JTextField endField) {

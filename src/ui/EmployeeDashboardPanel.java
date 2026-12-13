@@ -696,6 +696,12 @@ public class EmployeeDashboardPanel extends JPanel {
                         employee.getEmployeeId()
                 );
 
+                if ("TOO_EARLY".equals(status)) {
+                    JOptionPane.showMessageDialog(this,
+                            "Time-in becomes available at 8:45 AM (15 minutes before the 9:00 AM shift).",
+                            "Time-in Not Yet Available", JOptionPane.INFORMATION_MESSAGE);
+                    return;
+                }
                 if (status == null) {
                     throw new Exception(
                             "Time In was not saved. You may already have an attendance record or the database may be unavailable."

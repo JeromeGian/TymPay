@@ -8,6 +8,7 @@ import model.Payroll;
 import model.Payslip;
 import model.User;
 import service.PayrollService;
+import service.AttendanceService;
 
 import javax.swing.*;
 import java.awt.*;
@@ -506,6 +507,8 @@ public class PayrollProcessingPanel extends JPanel {
     // LOAD PAYROLL FROM MYSQL
 
     private void loadPayrollData() {
+        // Reconcile completed attendance days before payroll reads attendance totals.
+        new AttendanceService().runScheduledMaintenance();
         payrolls.clear();
         selectedPayroll = null;
 
@@ -525,7 +528,7 @@ public class PayrollProcessingPanel extends JPanel {
             // Complete partially-saved payroll periods by generating only the
             // missing active employees. Existing saved Draft/Released rows are
             // never recalculated automatically.
-            List<Employee> employees = employeeDAO.getAllEmployees();
+            List<Employee> employees = employeeDAO.getEmployeesForPayroll(periodStart, periodEnd);
             for (Employee emp : employees) {
                 if (employeeIdsAlreadyLoaded.contains(emp.getEmployeeId())) {
                     continue;
@@ -552,9 +555,11 @@ public class PayrollProcessingPanel extends JPanel {
             boolean hasUnreleasedPayroll = payrolls.stream()
                     .anyMatch(p -> !Payroll.STATUS_RELEASED.equals(p.getPayrollStatus()));
             boolean periodCompleted = periodEnd.isBefore(LocalDate.now());
-            btnFinalize.setEnabled(hasUnreleasedPayroll && periodCompleted);
-            btnFinalize.setToolTipText(periodCompleted ? null
-                    : "Payroll can only be released after the pay-period end date.");
+            boolean inReleaseWindow = payrollService.isFinalizationWindow(periodStart, LocalDate.now());
+            btnFinalize.setEnabled(hasUnreleasedPayroll && periodCompleted && inReleaseWindow);
+            btnFinalize.setToolTipText(!periodCompleted
+                    ? "Payroll can only be finalized after the selected period ends."
+                    : !inReleaseWindow ? payrollService.finalizationWindowLabel(periodStart) : null);
             btnChangePeriod.setEnabled(true);
 
             refreshAll();
@@ -585,46 +590,33 @@ public class PayrollProcessingPanel extends JPanel {
     // CHANGE PERIOD
 
     private void changePeriod() {
-        String startText = JOptionPane.showInputDialog(
-                this,
-                "New period start date (MM/DD/YYYY):",
-                periodStart.format(INPUT_DATE));
-
-        if (startText == null) {
-            return;
+        List<LocalDate[]> periods = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        LocalDate currentMonth = LocalDate.now().withDayOfMonth(1);
+        for (int monthOffset = 0; monthOffset <= 11; monthOffset++) {
+            LocalDate month = currentMonth.minusMonths(monthOffset);
+            LocalDate firstStart = month.withDayOfMonth(1);
+            LocalDate firstEnd = month.withDayOfMonth(15);
+            LocalDate secondStart = month.withDayOfMonth(16);
+            LocalDate secondEnd = month.withDayOfMonth(month.lengthOfMonth());
+            periods.add(new LocalDate[]{firstStart, firstEnd});
+            labels.add(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")) + " — 1st–15th");
+            periods.add(new LocalDate[]{secondStart, secondEnd});
+            labels.add(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")) + " — 16th–" + month.lengthOfMonth());
         }
-
-        String endText = JOptionPane.showInputDialog(
-                this,
-                "New period end date (MM/DD/YYYY):",
-                periodEnd.format(INPUT_DATE));
-
-        if (endText == null) {
-            return;
-        }
-
-        try {
-            LocalDate newStart = LocalDate.parse(
-                    startText.trim(), INPUT_DATE);
-
-            LocalDate newEnd = LocalDate.parse(
-                    endText.trim(), INPUT_DATE);
-
-            if (!payrollService.isValidSemiMonthlyPeriod(newStart, newEnd)) {
-                showValidationError(
-                        "Payroll periods must be either the 1st–15th or the 16th–last day of the same month.");
-                return;
-            }
-
-            periodStart = newStart;
-            periodEnd = newEnd;
-
-            loadPayrollData();
-
-        } catch (Exception ex) {
-            showValidationError(
-                    "Invalid date. Use MM/DD/YYYY.\nExample: 12/15/2026.");
-        }
+        String[] choices = labels.toArray(new String[0]);
+        String currentLabel = periodStart.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
+                + (periodStart.getDayOfMonth() == 1 ? " — 1st–15th" : " — 16th–" + periodEnd.getDayOfMonth());
+        String selected = (String) JOptionPane.showInputDialog(this,
+                "Select a fixed semi-monthly payroll coverage period:",
+                "Change Payroll Period", JOptionPane.QUESTION_MESSAGE,
+                null, choices, labels.contains(currentLabel) ? currentLabel : choices[0]);
+        if (selected == null) return;
+        int index = labels.indexOf(selected);
+        if (index < 0) return;
+        periodStart = periods.get(index)[0];
+        periodEnd = periods.get(index)[1];
+        loadPayrollData();
     }
 
     // FINALIZE PAYROLL
@@ -637,6 +629,10 @@ public class PayrollProcessingPanel extends JPanel {
         if (!periodEnd.isBefore(LocalDate.now())) {
             showValidationError("This payroll period has not fully ended. Finalization is available after "
                     + periodEnd.format(LONG_DATE) + ".");
+            return;
+        }
+        if (!payrollService.isFinalizationWindow(periodStart, LocalDate.now())) {
+            showValidationError(payrollService.finalizationWindowLabel(periodStart));
             return;
         }
         if (getProcessedBy() <= 0) {

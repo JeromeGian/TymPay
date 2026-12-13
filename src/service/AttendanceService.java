@@ -42,18 +42,24 @@ public class AttendanceService {
         }
 
         Attendance existing = getToday(employeeId);
+        if (existing != null && SystemConstants.STATUS_ON_LEAVE.equalsIgnoreCase(existing.getAttendanceStatus())) {
+            return SystemConstants.STATUS_ON_LEAVE;
+        }
         if (existing != null) {
             boolean overtimeOnlyRow = SystemConstants.STATUS_ABSENT.equalsIgnoreCase(
                     existing.getAttendanceStatus())
                     && existing.getTimeIn() == null
                     && existing.getTimeOut() == null
-                    && existing.getOvertimeHours() > 0;
+                    && existing.getApprovedOvertimeHours() > 0;
             if (!overtimeOnlyRow) {
                 return null;
             }
         }
 
         LocalTime now = LocalTime.now().withNano(0);
+        if (!AttendanceRules.isTimeInAllowed(now)) {
+            return "TOO_EARLY";
+        }
         int lateMinutes = AttendanceRules.calculateLateMinutes(now);
         String status = AttendanceRules.isLate(now)
                 ? SystemConstants.STATUS_LATE : SystemConstants.STATUS_PRESENT;
@@ -70,31 +76,37 @@ public class AttendanceService {
 
     // TIME OUT
     public boolean timeOut(int employeeId) {
-        if (employeeId <= 0) {
-            throw new IllegalArgumentException("A valid employee ID is required.");
-        }
+        return timeOutAt(employeeId, LocalDate.now(), LocalTime.now().withNano(0));
+    }
 
-        Date today = Date.valueOf(LocalDate.now());
-        Attendance current = attendanceDAO.findByEmployeeAndDate(employeeId, today);
-        if (current == null || current.getTimeIn() == null || current.getTimeOut() != null) {
-            return false;
-        }
+    private boolean timeOutAt(int employeeId, LocalDate workDate, LocalTime clockTime) {
+        if (employeeId <= 0 || workDate == null || clockTime == null) return false;
+        Date workSqlDate = Date.valueOf(workDate);
+        Attendance current = attendanceDAO.findByEmployeeAndDate(employeeId, workSqlDate);
+        if (current == null || current.getTimeIn() == null || current.getTimeOut() != null) return false;
 
-        LocalTime now = LocalTime.now().withNano(0);
         LocalTime inTime = current.getTimeIn().toLocalTime();
-        if (!now.isAfter(inTime)) {
+        if (!clockTime.isAfter(inTime)) return false;
+        double approvedHours = current.getApprovedOvertimeHours();
+        LocalTime allowedEnd = approvedHours > 0
+                ? AttendanceRules.shiftEnd().plusMinutes((long) Math.round(approvedHours * 60.0))
+                        .plusMinutes(SystemConstants.GRACE_PERIOD_MINUTES)
+                : AttendanceRules.normalTimeOutGraceEnd();
+        if (approvedHours > 0 && clockTime.isAfter(allowedEnd)) {
+            // Do not assume approved overtime was actually worked when no clock-out
+            // was recorded within the allowed window. Leave it for Manager review.
+            try { attendanceDAO.flagUnclosedApprovedOvertime(employeeId, workDate); }
+            catch (java.sql.SQLException ex) { ex.printStackTrace(); }
             return false;
         }
-
+        LocalTime effectiveOut = clockTime.isAfter(allowedEnd) ? allowedEnd : clockTime;
+        if (!effectiveOut.isAfter(inTime)) return false;
         final double regularHours;
-        try {
-            regularHours = AttendanceRules.calculateRegularHours(inTime, now);
-        } catch (IllegalArgumentException ex) {
-            return false;
-        }
-
-        return attendanceDAO.updateTimeOut(
-                employeeId, today, Time.valueOf(now), regularHours);
+        try { regularHours = AttendanceRules.calculateRegularHours(inTime, effectiveOut); }
+        catch (IllegalArgumentException ex) { return false; }
+        int overtimeMinutes = AttendanceRules.calculateActualOvertimeMinutes(effectiveOut, approvedHours);
+        double actualOvertime = Math.round((overtimeMinutes / 60.0) * 100.0) / 100.0;
+        return attendanceDAO.updateTimeOut(employeeId, workSqlDate, java.sql.Time.valueOf(effectiveOut), regularHours, actualOvertime);
     }
 
     public int[] getWeeklySummary(int employeeId) {
@@ -122,7 +134,60 @@ public class AttendanceService {
         return counts;
     }
 
-    /** Manager-only operation. Returns the number of absent rows newly created. */
+
+    public List<Attendance> getAttendanceHistory(LocalDate start, LocalDate end, String status)
+            throws java.sql.SQLException {
+        return attendanceDAO.findHistory(start, end, status);
+    }
+
+    /** Closes no-overtime sessions at 18:15; approved overtime without a recorded clock-out is flagged for Manager review. */
+    public int runScheduledMaintenance() {
+        int closed = 0;
+        LocalDate today = LocalDate.now();
+        LocalTime now = LocalTime.now();
+        try {
+            for (Attendance open : attendanceDAO.findOpenAttendancesForToday()) {
+                if (open.getAttendanceDate() == null) continue;
+                LocalDate workDate = open.getAttendanceDate().toLocalDate();
+                if (open.getApprovedOvertimeHours() > 0) {
+                    LocalTime overtimeEnd = AttendanceRules.shiftEnd().plusMinutes(
+                            (long) Math.round(open.getApprovedOvertimeHours() * 60.0));
+                    LocalTime flagAt = overtimeEnd.plusMinutes(SystemConstants.GRACE_PERIOD_MINUTES);
+                    if (workDate.isBefore(today) || !now.isBefore(flagAt)) {
+                        attendanceDAO.flagUnclosedApprovedOvertime(open.getEmployeeId(), workDate);
+                    }
+                    continue;
+                }
+                if (workDate.isBefore(today) || !now.isBefore(AttendanceRules.normalTimeOutGraceEnd())) {
+                    if (timeOutAt(open.getEmployeeId(), workDate, AttendanceRules.normalTimeOutGraceEnd())) closed++;
+                }
+            }
+        } catch (java.sql.SQLException ex) {
+            ex.printStackTrace();
+        }
+        return closed + reconcileTodayAbsences();
+    }
+
+    private int reconcileTodayAbsences() {
+        LocalDate today = LocalDate.now();
+        if (LocalTime.now().isBefore(AttendanceRules.normalTimeOutGraceEnd())) return 0;
+        try { return attendanceDAO.reconcileAbsencesForDate(today); }
+        catch (java.sql.SQLException ex) { ex.printStackTrace(); return 0; }
+    }
+
+    /** One-time catch-up for recent completed workdays after application startup. */
+    public int reconcileAbsences() {
+        int total = 0;
+        LocalDate today = LocalDate.now();
+        LocalDate start = today.minusDays(35);
+        for (LocalDate date = start; !date.isAfter(today); date = date.plusDays(1)) {
+            try { total += new AttendanceDAO().reconcileAbsencesForDate(date); }
+            catch (java.sql.SQLException ex) { ex.printStackTrace(); }
+        }
+        return total;
+    }
+
+    /** Manager-only operation retained for backward compatibility. */
     public int finalizeAbsencesForDate(LocalDate date, int managerUserId)
             throws java.sql.SQLException {
         return attendanceDAO.markAbsencesForDate(date, managerUserId);

@@ -28,10 +28,33 @@ public final class AttendanceRules {
 
     /** Minutes after the scheduled start, retained for attendance display/reporting. */
     public static int calculateLateMinutes(LocalTime timeIn) {
-        if (timeIn == null || !timeIn.isAfter(shiftStart())) {
-            return 0;
-        }
-        return (int) Duration.between(shiftStart(), timeIn).toMinutes();
+        // The first 15 minutes after 09:00 are an attendance grace period, not late time.
+        return calculateDeductibleLateMinutes(timeIn);
+    }
+
+    public static LocalTime earliestAllowedTimeIn() {
+        return shiftStart().minusMinutes(SystemConstants.GRACE_PERIOD_MINUTES);
+    }
+
+    public static boolean isTimeInAllowed(LocalTime timeIn) {
+        return timeIn != null && !timeIn.isBefore(earliestAllowedTimeIn());
+    }
+
+    public static LocalTime normalTimeOutGraceEnd() {
+        return shiftEnd().plusMinutes(SystemConstants.GRACE_PERIOD_MINUTES);
+    }
+
+    public static int calculateActualOvertimeMinutes(LocalTime timeOut, double approvedHours) {
+        if (timeOut == null || approvedHours <= 0) return 0;
+        int approvedMinutes = (int) Math.round(approvedHours * 60.0);
+        LocalTime approvedEnd = shiftEnd().plusMinutes(approvedMinutes);
+        LocalTime lastAllowed = approvedEnd.plusMinutes(SystemConstants.GRACE_PERIOD_MINUTES);
+        LocalTime capped = timeOut.isAfter(lastAllowed) ? lastAllowed : timeOut;
+        if (!capped.isAfter(shiftEnd())) return 0;
+        long actual = Duration.between(shiftEnd(), capped).toMinutes();
+        // The post-end grace interval does not create extra payable overtime.
+        if (capped.isAfter(approvedEnd)) actual = Duration.between(shiftEnd(), approvedEnd).toMinutes();
+        return (int) Math.max(0, Math.min(approvedMinutes, actual));
     }
 
     /** Time after the grace cutoff that is eligible for a payroll lateness deduction. */
@@ -56,11 +79,12 @@ public final class AttendanceRules {
      * lunch break itself as undertime.
      */
     public static int calculateUndertimeMinutes(LocalTime timeOut) {
-        if (timeOut == null || !timeOut.isBefore(shiftEnd())) {
+        LocalTime undertimeGraceEnd = shiftEnd().minusMinutes(SystemConstants.GRACE_PERIOD_MINUTES);
+        if (timeOut == null || !timeOut.isBefore(undertimeGraceEnd)) {
             return 0;
         }
         LocalTime missedStart = timeOut.isAfter(lunchStart()) ? timeOut : lunchStart();
-        long elapsed = Duration.between(timeOut, shiftEnd()).toMinutes();
+        long elapsed = Duration.between(timeOut, undertimeGraceEnd).toMinutes();
         long lunchOverlap = Duration.between(missedStart, lunchEnd()).toMinutes();
         long missedMinutes = Math.max(0L, elapsed - Math.max(0L, lunchOverlap));
         return (int) Math.min(Math.round(scheduledPaidHours() * 60.0), missedMinutes);
@@ -87,8 +111,32 @@ public final class AttendanceRules {
             throw new IllegalArgumentException("Time-out must be later than time-in on the same workday.");
         }
 
-        long elapsedMinutes = Duration.between(timeIn, timeOut).toMinutes();
-        long lunchOverlap = overlapMinutes(timeIn, timeOut, lunchStart(), lunchEnd());
+        // Times inside the configured early/late tolerance are normalized to the
+        // scheduled boundary: they count as a normal shift, not extra work or undertime.
+        LocalTime creditedIn;
+        if (!timeIn.isBefore(earliestAllowedTimeIn()) && !timeIn.isAfter(graceCutoff())) {
+            creditedIn = shiftStart();
+        } else if (timeIn.isAfter(graceCutoff())) {
+            // Only minutes after the 09:15 grace cutoff reduce credited time.
+            creditedIn = timeIn.minusMinutes(SystemConstants.GRACE_PERIOD_MINUTES);
+        } else {
+            creditedIn = timeIn;
+        }
+        LocalTime earlyOutBoundary = shiftEnd().minusMinutes(SystemConstants.GRACE_PERIOD_MINUTES);
+        LocalTime lateOutBoundary = normalTimeOutGraceEnd();
+        LocalTime creditedOut;
+        if (!timeOut.isBefore(earlyOutBoundary) && !timeOut.isAfter(lateOutBoundary)) {
+            creditedOut = shiftEnd();
+        } else if (timeOut.isBefore(earlyOutBoundary)) {
+            // Deduct only the minutes earlier than the 17:45 undertime tolerance.
+            creditedOut = timeOut.plusMinutes(SystemConstants.GRACE_PERIOD_MINUTES);
+        } else {
+            creditedOut = timeOut;
+        }
+        if (!creditedOut.isAfter(creditedIn)) return 0.0;
+
+        long elapsedMinutes = Duration.between(creditedIn, creditedOut).toMinutes();
+        long lunchOverlap = overlapMinutes(creditedIn, creditedOut, lunchStart(), lunchEnd());
         long netMinutes = Math.max(0L, elapsedMinutes - lunchOverlap);
 
         long normalDailyMinutes = Math.round(scheduledPaidHours() * 60.0);
