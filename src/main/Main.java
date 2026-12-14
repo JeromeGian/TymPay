@@ -16,7 +16,7 @@ public class Main {
                     + ex.getMessage() + "\n\nCheck MySQL is running and the configured database account can create databases/tables.",
                     "Database Initialization Failed", JOptionPane.ERROR_MESSAGE));
             return;
-        }
+        } // test
         service.AttendanceAutomationScheduler.start();
         SwingUtilities.invokeLater(() -> new MainFrame().setVisible(true));
     }
